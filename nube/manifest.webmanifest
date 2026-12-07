@@ -1,6 +1,6 @@
 {
-  "name": "Taller MS",
-  "short_name": "Taller MS",
+  "name": "Servicios",
+  "short_name": "Servicios",
   "start_url": "index.html",
   "scope": "./",
   "display": "standalone",
