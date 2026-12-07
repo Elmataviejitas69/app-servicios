@@ -179,7 +179,7 @@ function pintarBarra(perfil) {
   menu.innerHTML = perfil ? [
     ['#/', 'tablero', perfil.rol === 'editor' ? 'Mis trabajos' : 'Tablero'], ['#/piezas', 'piezas', 'Piezas'],
     ['#/bunker', 'bunker', perfil.rol === 'editor' ? 'Mi Bunker' : 'Bunker'],
-    ...(['admin', 'lector'].includes(perfil.rol) ? [['#/cobros', 'cobros', 'Por cobrar'], ['#/compras', 'compras', 'Compras']] : []),
+    ...(['admin', 'lector'].includes(perfil.rol) ? [['#/cobros', 'cobros', 'Por cobrar'], ['#/entregadas', 'entregadas', 'Entregadas'], ['#/compras', 'compras', 'Compras']] : []),
     ...(perfil.rol === 'admin' ? [['#/config', 'config', 'Configuración'], ['#/admin', 'admin', 'Administración']] : []),
   ].map(([h, r, t]) => `<a href="${h}" data-ruta="${r}">${t}</a>`).join('') : '';
   document.getElementById('sync').hidden = !perfil;
@@ -410,6 +410,7 @@ function navegar() {
     [/^\/piezas$/, () => vistaPiezas(), 'piezas'],
     [/^\/bunker$/, () => vistaBunker(), 'bunker'],
     [/^\/cobros$/, () => (puede('dinero') ? vistaCobros() : (location.hash = '#/')), 'cobros'],
+    [/^\/entregadas$/, () => (puede('dinero') ? vistaEntregadas() : (location.hash = '#/')), 'entregadas'],
     [/^\/compras$/, () => (puede('dinero') ? vistaCompras() : (location.hash = '#/')), 'compras'],
     [/^\/config$/, () => (yo.rol === 'admin' ? vistaConfig() : (location.hash = '#/')), 'config'],
     [/^\/admin$/, () => (yo.rol === 'admin' ? pantallaAdmin() : (location.hash = '#/')), 'admin'],

@@ -367,3 +367,9 @@ dialog.foto .pie input { flex: 1 1 12rem; min-width: 0; }
 .panel-avisos .texto { flex: 1 1 18rem; font-size: .92rem; }
 .panel-avisos .campana { width: 26px; height: 26px; color: #8a7655; flex: none; }
 .confirmacion .pastilla { white-space: normal; }
+
+/* Entregadas y cobrado por mes */
+.selector-mes .mes-titulo { margin-left: .4rem; font-size: 1.05rem; }
+.texto-rojo { color: var(--rojo); }
+tr.total td { border-top: 2px solid var(--texto); background: #faf6ee; }
+tr.elegido td { background: #f3ecdf; font-weight: 600; }

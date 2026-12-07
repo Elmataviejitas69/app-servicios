@@ -124,8 +124,10 @@ async function exportarExcel(boton) {
   const antes = boton?.textContent;
   if (boton) { boton.disabled = true; boton.textContent = 'Preparando…'; }
   try {
-    const blob = await crearXlsx(hojasDelTaller());
-    const nombre = `${(cfg('nombre_taller') || 'Reporte').replace(/[\\/:*?"<>|]+/g, '')} ${hoyISO()}.xlsx`;
+    // Botón del reporte de un mes (Entregadas y cobrado) o, si no, el Excel completo del negocio.
+    const mes = boton?.dataset.excel === 'entregadas' && /^\d{4}-\d{2}$/.test(boton.dataset.mes || '') ? boton.dataset.mes : null;
+    const blob = await crearXlsx(mes ? hojasEntregadas(mes) : hojasDelTaller());
+    const nombre = `${(cfg('nombre_taller') || 'Reporte').replace(/[\\/:*?"<>|]+/g, '')} ${mes ? 'entregadas ' + mes : hoyISO()}.xlsx`;
     const archivo = new File([blob], nombre, { type: blob.type });
     // En el celular el menú de compartir deja guardarlo en Archivos/Drive o mandarlo por WhatsApp.
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [archivo] })) {
