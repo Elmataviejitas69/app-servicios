@@ -2,8 +2,8 @@
 // Solo guarda los archivos de la app; los datos viven en IndexedDB y nunca pasan por aquí.
 // Caché con nombre propio de esta carpeta: no choca con otra app publicada en el mismo sitio.
 const BASE = 'app:' + new URL(self.registration.scope).pathname + ':';
-const CACHE = BASE + 'v5';
-const ARCHIVOS = ['index.html', 'config.js', 'local.js', 'taller.js', 'ajustes.js', 'pdf.js', 'compras.js', 'excel.js', 'piezas.js', 'nube.js', 'nube.css', 'manifest.webmanifest',
+const CACHE = BASE + 'v6';
+const ARCHIVOS = ['index.html', 'config.js', 'local.js', 'taller.js', 'ajustes.js', 'pdf.js', 'compras.js', 'excel.js', 'piezas.js', 'notificaciones.js', 'nube.js', 'nube.css', 'manifest.webmanifest',
   '../estilos.css', '../icono.svg', '../jost.woff2', '../icono-180.png', '../icono-192.png', '../icono-512.png'];
 const esDeLaApp = (url) => ARCHIVOS.some((a) => url.pathname.endsWith(a.replace('../', '/'))) || url.pathname.endsWith('/nube/');
 
@@ -23,4 +23,29 @@ self.addEventListener('fetch', (e) => {
     if (guardada) { e.waitUntil(red.catch(() => {})); return guardada; }
     return red.catch(async () => (await c.match('index.html')) || Response.error());
   }));
+});
+
+// Avisos al teléfono: llegan cifrados del servidor (función "notificar") y aquí se muestran, aunque la app esté cerrada.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { cuerpo: e.data?.text() || '' }; }
+  const icono = new URL('../icono-192.png', self.registration.scope).href;
+  e.waitUntil((async () => {
+    await self.registration.showNotification(d.titulo || 'Aviso', {
+      body: d.cuerpo || '', icon: icono, tag: d.etiqueta || undefined, renotify: !!d.etiqueta, data: { ruta: d.ruta || '#/' },
+    });
+    // Si la app está abierta, que baje ya la pieza nueva.
+    for (const c of await self.clients.matchAll({ type: 'window' })) c.postMessage({ sincronizar: true });
+  })());
+});
+// Tocar el aviso abre la app en esa pieza (o la trae al frente si ya estaba abierta).
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const ruta = e.notification.data?.ruta || '#/';
+  e.waitUntil((async () => {
+    const ventanas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const abierta = ventanas.find((c) => c.url.startsWith(self.registration.scope));
+    if (abierta) { abierta.postMessage({ ruta, sincronizar: true }); return abierta.focus(); }
+    return self.clients.openWindow(new URL('index.html' + ruta, self.registration.scope).href);
+  })());
 });

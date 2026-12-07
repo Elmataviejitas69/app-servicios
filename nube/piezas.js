@@ -44,6 +44,29 @@ function pildoraEntrega(u) {
   const txt = faltan === 0 ? 'Entrega hoy' : faltan === 1 ? 'Entrega mañana' : `Entrega ${fFecha(u.fecha_promesa).slice(0, 5)}`;
   return `<span class="dias dias-${faltan <= 2 ? 'naranja' : 'gris'}" title="Entrega prometida ${fFecha(u.fecha_promesa)}">${txt}</span>`;
 }
+// ---------- asignación confirmada ("Estoy enterada") ----------
+// enterada_en lo pone el servidor cuando llega el renglón "Enterada" de la artesana asignada; al reasignar se borra.
+const esNuevaParaMi = (u) => yo?.rol === 'editor' && u.asignado_a === yo.id && !u.enterada_en;
+const sinConfirmar = (u) => !!u.asignado_a && !u.enterada_en;
+async function confirmarEnterada(u) {
+  await guardar('historial', { id: crypto.randomUUID(), unidad_id: u.id, estatus_id: null, estatus_nombre: 'Enterada', fecha: hoyISO(),
+    comentario: 'Confirmó que recibió la pieza', borrado: false }, 'avance');
+  await reflejarLocal('unidades', { id: u.id, enterada_en: new Date().toISOString() }); // para verlo ya, aun sin internet
+  actualizarPuntoMenu();
+  aviso(navigator.onLine ? 'Listo. La dueña y la supervisora ya saben que la recibiste.' : 'Listo. Se les avisa en cuanto haya internet.', 'ok');
+}
+// Puntito rojo en "Mis trabajos" (y número en el icono de la app, si el teléfono lo permite).
+function actualizarPuntoMenu() {
+  if (yo?.rol !== 'editor') return;
+  const n = vivos('unidades').filter((u) => enTaller(u) && esNuevaParaMi(u)).length;
+  document.querySelector('#menu a[data-ruta="tablero"]')?.classList.toggle('con-punto', n > 0);
+  try { if (n) navigator.setAppBadge?.(n); else navigator.clearAppBadge?.(); } catch { /* no soportado */ }
+}
+alCambiarSync.add((e) => { if (!e.sincronizando) actualizarPuntoMenu(); });
+const estadoConfirmacion = (u) => (!u.asignado_a ? '' : u.enterada_en
+  ? `<span class="pastilla si" title="La artesana confirmó que la recibió">✓ Enterada ${esc(horaRegistro(u.enterada_en))}</span>`
+  : '<span class="pastilla pend" title="La artesana todavía no toca «Estoy enterada»">Sin confirmar</span>');
+
 const buscable = (u) => [u.folio, u.vin, u.tipo, u.marca, u.modelo, u.color, u.material, u.trabajo, D.cobros.get(u.id)?.cliente, D.cobros.get(u.id)?.telefono, nombrePersona(u.asignado_a)];
 const coincide = (u, q) => !q || buscable(u).some((v) => String(v || '').toLowerCase().includes(q));
 
@@ -51,13 +74,14 @@ function tarjetaPieza(u, conEstatus) {
   const foto = fotosDe(u.id)[0];
   const cb = puede('cliente') ? D.cobros.get(u.id) : null;
   const quien = yo.rol === 'editor' ? '' : (u.asignado_a ? esc(nombrePersona(u.asignado_a)) : '<span class="tenue">Sin asignar</span>');
-  return `<article class="tarjeta-u" data-id="${u.id}">
+  const nueva = esNuevaParaMi(u);
+  return `<article class="tarjeta-u${nueva ? ' nueva' : ''}" data-id="${u.id}">
     ${foto ? `<img class="miniatura" data-foto="${foto.id}" alt="">` : '<div class="miniatura sin">sin foto</div>'}
-    <div class="tu-cab"><span class="mono tu-folio">${esc(u.folio || '—')}</span><span class="tu-ag">${quien}</span>${pildoraDias(dias(u.fecha_ingreso))}</div>
+    <div class="tu-cab">${nueva ? '<span class="punto-rojo" title="Pieza nueva"></span>' : ''}<span class="mono tu-folio">${esc(u.folio || '—')}</span><span class="tu-ag">${quien}</span>${pildoraDias(dias(u.fecha_ingreso))}</div>
     <div class="tu-veh">${vehiculo(u) || '<span class="tenue">Sin descripción</span>'}</div>
     <div class="tu-sub">${esc((u.trabajo || '').slice(0, 70))}${cb?.cliente ? ` · ${esc(cb.cliente)}` : ''}${pendiente(u)}</div>
-    <div class="tu-pie">${conEstatus ? etiquetaEstatus(estatusDe(u)) : ''}${pildoraEntrega(u)}
-      ${puede('avance') ? `<button class="boton chico" data-mover="${u.id}">Avance</button>` : ''}</div>
+    <div class="tu-pie">${nueva ? '<span class="etiqueta-nueva">Nueva</span>' : ''}${yo.rol !== 'editor' && sinConfirmar(u) ? '<span class="pastilla pend" title="La artesana todavía no confirma que la recibió">Sin confirmar</span>' : ''}${conEstatus ? etiquetaEstatus(estatusDe(u)) : ''}${pildoraEntrega(u)}
+      ${nueva ? `<button class="boton chico primario" data-enterada="${u.id}">Estoy enterada</button>` : puede('avance') ? `<button class="boton chico" data-mover="${u.id}">Avance</button>` : ''}</div>
   </article>`;
 }
 
@@ -72,6 +96,7 @@ function vistaTablero() {
         <div class="leyenda">Días desde que se recibió: ${pildoraDias(3)} hasta 7 ${pildoraDias(10)} 8 a 15 ${pildoraDias(20)} 16 a 30 ${pildoraDias(45)} más de 30</div></div>
       ${puede('recibir') ? '<a class="boton primario grande" href="#/nueva">+ Recibir pieza</a>' : ''}
     </div>
+    <div id="t-avisos"></div><div id="panel-avisos"></div>
     <div class="barra-filtros">
       <input type="search" id="t-buscar" placeholder="Buscar folio, marca, trabajo${artesana ? '' : ', cliente'}…" value="${esc(p.get('q') || '')}">
       ${artesana ? '' : `<select id="t-artesana"><option value="">Todas las artesanas</option><option value="-">Sin asignar</option>${opcionesArtesanas(p.get('a')).replace('<option value="">— Sin asignar —</option>', '')}</select>`}
@@ -90,8 +115,11 @@ function vistaTablero() {
       .filter((u) => coincide(u, q))
       .sort(vista === 'entrega'
         ? (x, y) => String(x.fecha_promesa || '9999').localeCompare(String(y.fecha_promesa || '9999'))
-        : (x, y) => (dias(y.fecha_ingreso) ?? -1) - (dias(x.fecha_ingreso) ?? -1));
+        : (x, y) => (dias(y.fecha_ingreso) ?? -1) - (dias(x.fecha_ingreso) ?? -1))
+      .sort((x, y) => esNuevaParaMi(y) - esNuevaParaMi(x)); // las nuevas de la artesana, primero
     $('#cuantas').textContent = `(${lista.length})`;
+    pintarAvisosTablero(artesana);
+    actualizarPuntoMenu();
     if (!lista.length) {
       caja.innerHTML = `<div class="panel vacio">${q || a ? 'No hay piezas con esos filtros.' : artesana ? 'No tienes piezas asignadas por ahora.' : 'No hay piezas en proceso.'}</div>`;
       return;
@@ -110,13 +138,29 @@ function vistaTablero() {
   caja.addEventListener('click', (e) => {
     const b = e.target.closest('[data-mover]');
     if (b) { e.stopPropagation(); return moverEstatus(D.unidades.get(b.dataset.mover), pintar); }
+    const ent = e.target.closest('[data-enterada]');
+    if (ent) { e.stopPropagation(); ent.disabled = true; return confirmarEnterada(D.unidades.get(ent.dataset.enterada)).then(pintar); }
     const t = e.target.closest('.tarjeta-u');
     if (t) location.hash = `#/pieza/${t.dataset.id}`;
   });
   $('#t-buscar').addEventListener('input', pintar);
   $('#t-artesana')?.addEventListener('change', pintar);
   pintar();
+  pintarPanelAvisos($('#panel-avisos'));
   return pintar;
+}
+// Arriba del tablero: a la artesana, sus piezas nuevas; a dueña/supervisora, cuántas asignadas siguen sin confirmar.
+function pintarAvisosTablero(artesana) {
+  const caja = $('#t-avisos');
+  if (!caja) return;
+  const enProceso = vivos('unidades').filter(enTaller);
+  if (artesana) {
+    const n = enProceso.filter(esNuevaParaMi).length;
+    caja.innerHTML = n ? `<div class="aviso-nuevas"><span class="punto-rojo"></span><div><b>${n === 1 ? 'Tienes 1 pieza nueva asignada.' : `Tienes ${n} piezas nuevas asignadas.`}</b> Revísala${n === 1 ? '' : 's'} y toca «Estoy enterada» para que la dueña y la supervisora sepan que la recibiste.</div></div>` : '';
+    return;
+  }
+  const n = puede('asignar') ? enProceso.filter(sinConfirmar).length : 0;
+  caja.innerHTML = n ? `<p class="alerta separa">${n === 1 ? '1 pieza asignada todavía no la confirma su artesana' : `${n} piezas asignadas todavía no las confirma su artesana`} (dicen «Sin confirmar»).</p>` : '';
 }
 
 // ================= RECIBIR PIEZA (admin y recepción; recepción no asigna ni escoge otro estatus) =================
@@ -256,7 +300,7 @@ function despuesDeRecibir(id, reducidas) {
 // Un renglón del historial: qué pasó, fecha del avance, quién lo registró y a qué hora (la hora la pone el servidor).
 const horaRegistro = (iso) => (iso ? new Date(iso).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 function renglonHistorial(h) {
-  const titulo = D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota';
+  const titulo = !h.estatus_id && h.estatus_nombre === 'Enterada' ? '✓ Enterada' : D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota';
   const sistema = !h.estatus_id && ['Asignación', 'Corrección de datos'].includes(h.estatus_nombre);
   const quien = !h.creado_por ? '' : h.creado_por === yo.id ? 'tú' : yo.rol === 'editor' ? '' : nombrePersona(h.creado_por);
   return `<li${sistema ? ' class="tenue"' : ''}><div><strong>${esc(titulo)}</strong> <span class="tenue">${fFecha(h.fecha)}${quien ? ' · ' + esc(quien) : ''}</span>${pendiente(h)}</div>
@@ -276,6 +320,7 @@ function vistaPieza(id) {
   const dato = (t, v) => (v ? `<div><dt>${t}</dt><dd>${v}</dd></div>` : '');
   app.innerHTML = `
     <a href="#/" class="tenue">← ${yo.rol === 'editor' ? 'Mis trabajos' : 'Tablero'}</a>
+    ${esNuevaParaMi(u) ? `<div class="aviso-nuevas separa"><span class="punto-rojo"></span><div><b>Te asignaron esta pieza.</b> Revisa el trabajo y las fotos, y confirma que estás enterada.</div><button type="button" class="boton primario" id="b-enterada">Estoy enterada</button></div>` : ''}
     ${u.archivada ? '<p class="alerta separa">Pieza archivada: no aparece en el tablero.</p>' : ''}
     <div class="entre separa">
       <div><h1><span class="mono">${esc(u.folio || 'Sin folio')}</span> · ${vehiculo(u) || 'Pieza'}${pendiente(u)}</h1>
@@ -295,7 +340,7 @@ function vistaPieza(id) {
           ${dato('No. de serie', u.vin && `<span class="mono">${esc(u.vin)}</span>`)}
           ${dato('Trabajo', esc(u.trabajo))}${dato('Cómo llegó', esc(u.notas))}
           ${dato('Recibida', fFecha(u.fecha_ingreso))}${dato('Entrega prometida', fFecha(u.fecha_promesa))}${dato('Terminada', fFecha(u.fecha_terminacion))}${dato('Entregada', fFecha(u.fecha_entrega))}
-          ${yo.rol === 'editor' ? '' : `<div><dt>Artesana</dt><dd>${puede('asignar') ? `<select id="s-artesana">${opcionesArtesanas(u.asignado_a)}</select>` : esc(nombrePersona(u.asignado_a)) || 'Sin asignar'}</dd></div>`}
+          ${yo.rol === 'editor' ? '' : `<div><dt>Artesana</dt><dd>${puede('asignar') ? `<select id="s-artesana">${opcionesArtesanas(u.asignado_a)}</select>` : esc(nombrePersona(u.asignado_a)) || 'Sin asignar'}<div class="confirmacion">${estadoConfirmacion(u)}</div></dd></div>`}
         </dl></section>
         <section class="panel"><div class="entre"><h2>Fotos (${fotos.length})</h2>
           ${puede('fotos') ? '<label class="boton chico">+ Agregar fotos<input type="file" id="i-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
@@ -329,9 +374,28 @@ function vistaPieza(id) {
   $('#b-cobro')?.addEventListener('click', () => editarCobro(u, repintar));
   $('#b-liquidar')?.addEventListener('click', () => liquidar(u, repintar));
   if (puede('dinero')) activarComprasUnidad(u, repintar);
-  $('#s-artesana')?.addEventListener('change', async (e) => {
-    await guardar('unidades', { id, asignado_a: e.target.value || null });
-    aviso(e.target.value ? `Asignada a ${nombrePersona(e.target.value)}.` : 'Pieza sin asignar.', 'ok');
+  $('#b-enterada')?.addEventListener('click', async (e) => { e.target.disabled = true; await confirmarEnterada(u); repintar(); });
+  // Asignar o quitar la artesana: siempre se confirma en una ventana (si se cancela, el selector regresa a como estaba).
+  $('#s-artesana')?.addEventListener('change', (e) => {
+    const sel = e.target, nueva = sel.value || null;
+    const antes = u.asignado_a ? nombrePersona(u.asignado_a) : '';
+    const pieza = `<b>${esc(u.folio || 'Sin folio')} · ${vehiculo(u) || 'Pieza'}</b>`;
+    let hecho = false;
+    const m = abrirModal(`<h2>${nueva ? 'Confirmar asignación' : 'Quitar asignación'}</h2>
+      <p>${nueva ? `¿Asignar la pieza ${pieza} a <b>${esc(nombrePersona(nueva))}</b>?` : `¿Quitarle la pieza ${pieza} a <b>${esc(antes)}</b> y dejarla sin asignar?`}</p>
+      ${nueva && antes ? `<p class="tenue">Se le quitará a ${esc(antes)}: dejará de verla en su teléfono.</p>` : ''}
+      ${nueva ? '<p class="tenue chica">Le llegará un aviso y tendrá que tocar «Estoy enterada». Aquí verás cuándo lo haga.</p>' : ''}
+      <div class="fila fin separa"><button type="button" class="boton" data-no>Cancelar</button><button type="button" class="boton primario" data-si>${nueva ? 'Sí, asignar' : 'Sí, quitar'}</button></div>`);
+    m.addEventListener('close', () => { if (!hecho) sel.value = u.asignado_a || ''; }, { once: true });
+    $('[data-no]', m).onclick = cerrarModal;
+    $('[data-si]', m).onclick = async () => {
+      hecho = true;
+      cerrarModal();
+      await guardar('unidades', { id, asignado_a: nueva });
+      await reflejarLocal('unidades', { id, enterada_en: null }); // el servidor también la deja "sin confirmar"
+      aviso(nueva ? `Asignada a ${nombrePersona(nueva)}. Le llegará el aviso.` : 'Pieza sin asignar.', 'ok');
+      repintar();
+    };
   });
   $('#b-archivar')?.addEventListener('click', async () => {
     await guardar('unidades', { id, archivada: !u.archivada });

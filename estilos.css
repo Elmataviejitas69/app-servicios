@@ -353,3 +353,17 @@ dialog.foto .pie input { flex: 1 1 12rem; min-width: 0; }
 .totales-o { display: grid; justify-items: end; gap: .2rem; margin-top: .6rem; font-size: .95rem; }
 .totales-o .total-o { font-size: 1.15rem; }
 .chip input[type="radio"] { display: none; }
+
+/* Asignación confirmada ("Estoy enterada") y avisos */
+.punto-rojo { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #c62828; box-shadow: 0 0 0 3px rgba(198, 40, 40, .15); }
+#menu a.con-punto::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: .4rem; border-radius: 50%; background: #e53935; vertical-align: middle; }
+.tarjeta-u.nueva { border-color: #151515; box-shadow: 0 0 0 2px var(--beige), var(--sombra); background: #fffdf8; }
+.etiqueta-nueva { font-size: .68rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #c62828; }
+.aviso-nuevas { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin: .8rem 0; padding: .8rem 1rem; background: #fff; border: 1px solid #151515; border-left: 4px solid #c62828; border-radius: var(--radio); }
+.aviso-nuevas > div { flex: 1 1 16rem; }
+.aviso-nuevas .boton { margin-left: auto; }
+.confirmacion { margin-top: .35rem; font-weight: 400; }
+.panel-avisos { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin: .8rem 0; padding: .8rem 1rem; background: #fffdf8; border: 1px solid var(--borde); border-radius: var(--radio); }
+.panel-avisos .texto { flex: 1 1 18rem; font-size: .92rem; }
+.panel-avisos .campana { width: 26px; height: 26px; color: #8a7655; flex: none; }
+.confirmacion .pastilla { white-space: normal; }

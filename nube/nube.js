@@ -14,7 +14,7 @@ const ROL_TXT = { admin: 'Administrador', supervisora: 'Supervisora', editor: 'A
 const ROL_AYUDA = {
   admin: 'Todo: piezas, clientes, cobros, usuarios.',
   supervisora: 'Ve todas las piezas y los datos del cliente; asigna piezas, registra avances, sube fotos y corrige datos. No ve precios ni pagos.',
-  editor: 'Solo ve las piezas que tiene asignadas: cambia estatus, sube fotos y escribe notas. No ve precios ni datos del cliente.',
+  editor: 'Solo ve las piezas que tiene asignadas: confirma con «Estoy enterada» cada pieza nueva, cambia estatus, sube fotos y escribe notas. No ve precios ni datos del cliente.',
   lector: 'Recibe piezas (cliente, precio, anticipo y nota), sube fotos, registra la entrega y cobra saldos. No asigna ni corrige precios.',
 };
 function aviso(texto, tipo = '') {
@@ -186,6 +186,7 @@ function pintarBarra(perfil) {
   salir.hidden = !perfil;
   salir.onclick = async () => {
     if (estadoSync.pendientes && !confirm(`Hay ${estadoSync.pendientes} cambio(s) sin subir. Si cierras sesión se pierden. ¿Cerrar de todos modos?`)) return;
+    await quitarAvisos(); // este teléfono deja de recibir los avisos de esta persona
     try { await authHttp('POST', '/logout', null, sesion?.access_token); } catch { /* sin red: igual se borra aquí */ }
     await sesionTerminada();
   };
@@ -483,6 +484,7 @@ async function iniciar() {
     if (!(await hayDatosLocales())) { app.innerHTML = `<p class="alerta roja">No se pudieron descargar los datos: ${esc(estadoSync.error || 'sin conexión')}.</p><button class="boton separa" onclick="location.reload()">Reintentar</button>`; return; }
   } else sincronizar();
   navegar();
+  renovarAvisos();
 }
 document.getElementById('sync').addEventListener('click', () => sincronizar());
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
