@@ -36,11 +36,12 @@ h3 { font-size: .8rem; font-weight: 500; margin: 0 0 .6rem; color: var(--suave);
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 1rem;
   padding: .6rem 1.25rem; background: #151515; color: #fff;
 }
-.marca { display: flex; align-items: center; gap: .6rem; color: #f3ece0; font-weight: 400; font-size: 1rem; text-transform: uppercase; letter-spacing: .2em; }
+.marca { display: flex; align-items: center; gap: .6rem; color: #f3ece0; font-weight: 400; font-size: 1rem; text-transform: uppercase; letter-spacing: .16em; }
 .marca:hover { text-decoration: none; }
 .marca img { width: 36px; height: 36px; }
 #menu { display: flex; gap: .25rem; flex: 1; }
-#menu a { color: #d9cfbf; padding: .45rem .75rem; border-radius: 6px; font-weight: 400; letter-spacing: .04em; }
+#menu a { color: #d9cfbf; padding: .45rem .75rem; border-radius: 6px; font-weight: 400; letter-spacing: .04em; white-space: nowrap; }
+.marca span { white-space: nowrap; }
 #menu a:hover { background: #2b2723; color: #fff; text-decoration: none; }
 #menu a.activo { background: transparent; color: #fff; box-shadow: inset 0 -1px 0 var(--beige); border-radius: 0; }
 
@@ -126,7 +127,7 @@ td.derecha, th.derecha { text-align: right; }
 .pastilla.si { background: #f3ece0; color: #4a3f31; }
 .pastilla.no { background: #f3eee5; color: #5e564c; }
 .pastilla.pend { background: #ebdfc9; color: #3d3428; }
-.pastilla.venc { background: #151515; color: #fff; }
+.pastilla.venc { background: #efd6d2; color: #8b2a2a; }
 .mono { font-family: inherit; font-variant-numeric: tabular-nums; letter-spacing: .06em; }
 .tenue { color: var(--suave); }
 
@@ -193,10 +194,11 @@ dialog.foto .pie { background: #fff; padding: .6rem .8rem; display: flex; gap: .
 /* ---------- tablero del taller ---------- */
 .dias { display: inline-flex; align-items: baseline; gap: .25rem; padding: .15rem .55rem; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
 .dias b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
-.dias-verde { background: #f3ece0; color: #4a3f31; }
-.dias-ambar { background: #ebdfc9; color: #3d3428; }
-.dias-naranja { background: #e6d8c0; color: #4a3f31; }
-.dias-rojo { background: #151515; color: #fff; }
+/* Atraso: semáforo en tonos suaves para que combine con el beige */
+.dias-verde { background: #e2ebdb; color: #3d5a34; }
+.dias-ambar { background: #f3e5c0; color: #75561a; }
+.dias-naranja { background: #f1d9c4; color: #8a4521; }
+.dias-rojo { background: #efd6d2; color: #8b2a2a; }
 .dias-gris { background: #f3eee5; color: #5e564c; }
 .leyenda { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; font-size: .8rem; color: var(--suave); }
 .chip { display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .75rem; border: 1px solid var(--borde); border-radius: 999px; background: #fff; font-weight: 600; font-size: .85rem; cursor: pointer; color: var(--texto); }
