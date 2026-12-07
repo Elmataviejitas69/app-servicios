@@ -85,8 +85,18 @@ async function pintarPanelAvisos(caja) {
   };
 }
 
+// Al llegar un aviso con la app abierta: bajar ya lo nuevo. Si justo había una sincronización a medio camino
+// (empezó antes de que el servidor guardara la pieza), se espera a que acabe y se baja otra vez.
+async function sincronizarPorAviso() {
+  if (typeof sincronizar !== 'function') return;
+  const yaIba = estadoSync.sincronizando;
+  await sincronizar();
+  if (yaIba) await sincronizar();
+}
+
 // Mensajes del trabajador: al tocar un aviso con la app abierta, ir a la pieza; al llegar un aviso, sincronizar.
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if (e.data?.ruta) location.hash = e.data.ruta;
-  if (e.data?.sincronizar && typeof sincronizar === 'function') sincronizar();
+  if (e.data?.aviso && !document.hidden && typeof aviso === 'function') aviso(e.data.aviso, 'ok');
+  if (e.data?.sincronizar) sincronizarPorAviso();
 });

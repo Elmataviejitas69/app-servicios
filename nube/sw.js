@@ -2,7 +2,7 @@
 // Solo guarda los archivos de la app; los datos viven en IndexedDB y nunca pasan por aquí.
 // Caché con nombre propio de esta carpeta: no choca con otra app publicada en el mismo sitio.
 const BASE = 'app:' + new URL(self.registration.scope).pathname + ':';
-const CACHE = BASE + 'v6';
+const CACHE = BASE + 'v7';
 const ARCHIVOS = ['index.html', 'config.js', 'local.js', 'taller.js', 'ajustes.js', 'pdf.js', 'compras.js', 'excel.js', 'piezas.js', 'notificaciones.js', 'nube.js', 'nube.css', 'manifest.webmanifest',
   '../estilos.css', '../icono.svg', '../jost.woff2', '../icono-180.png', '../icono-192.png', '../icono-512.png'];
 const esDeLaApp = (url) => ARCHIVOS.some((a) => url.pathname.endsWith(a.replace('../', '/'))) || url.pathname.endsWith('/nube/');
@@ -34,8 +34,8 @@ self.addEventListener('push', (e) => {
     await self.registration.showNotification(d.titulo || 'Aviso', {
       body: d.cuerpo || '', icon: icono, tag: d.etiqueta || undefined, renotify: !!d.etiqueta, data: { ruta: d.ruta || '#/' },
     });
-    // Si la app está abierta, que baje ya la pieza nueva.
-    for (const c of await self.clients.matchAll({ type: 'window' })) c.postMessage({ sincronizar: true });
+    // Si la app está abierta, que baje ya la pieza nueva y lo diga en pantalla (también si esa ventana se abrió antes de esta versión).
+    for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) c.postMessage({ sincronizar: true, aviso: d.titulo || '' });
   })());
 });
 // Tocar el aviso abre la app en esa pieza (o la trae al frente si ya estaba abierta).
