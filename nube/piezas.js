@@ -1,0 +1,665 @@
+// Pantallas del negocio (piezas): tablero / "Mis trabajos", nueva pieza, ficha, lista, por cobrar, Excel y nota de recepción en PDF.
+// La artesana (editor) solo recibe del servidor SUS piezas (RLS) y nunca la tabla cobros; además aquí no se le pinta cliente ni precio.
+'use strict';
+
+const TIPOS_PIEZA = ['Bolsa', 'Zapato', 'Cartera', 'Cinturón', 'Maleta', 'Otro'];
+const FORMAS_COBRO = ['Efectivo', 'Tarjeta', 'Transferencia'];
+
+// ---------- equipo (nombres de las artesanas) ----------
+const equipo = new Map();
+async function cargarEquipo() {
+  try { ((await metaLeer('equipo')) || []).forEach((p) => equipo.set(p.id, p)); } catch { /* primera vez */ }
+  if (!navigator.onLine) return;
+  try {
+    const l = await rest('/perfiles?select=id,nombre,correo,rol,activo');
+    equipo.clear();
+    l.forEach((p) => equipo.set(p.id, p));
+    await metaPoner('equipo', l);
+  } catch { /* sin internet: se queda lo guardado */ }
+}
+const nombrePersona = (id) => { const p = equipo.get(id); return p ? p.nombre || String(p.correo || '').split('@')[0] : ''; };
+const opcionesArtesanas = (sel) => '<option value="">— Sin asignar —</option>' + [...equipo.values()]
+  .filter((p) => (p.activo !== false && p.rol !== 'lector') || p.id === sel)
+  .sort((a, b) => nombrePersona(a.id).localeCompare(nombrePersona(b.id)))
+  .map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(nombrePersona(p.id))}${p.rol === 'admin' ? ' (admin)' : ''}</option>`).join('');
+
+// ---------- cobro ----------
+const saldoDe = (cb) => (!cb || cb.liquidado ? 0 : Math.max(0, Number(cb.precio || 0) - Number(cb.anticipo || 0)));
+function estadoCobro(cb) {
+  if (!cb || !(Number(cb.precio) > 0)) return '<span class="pastilla no">Sin precio</span>';
+  if (cb.liquidado) return `<span class="pastilla si">Liquidado${cb.fecha_liquidado ? ' ' + fFecha(cb.fecha_liquidado) : ''}</span>`;
+  const s = saldoDe(cb);
+  return s > 0 ? `<span class="pastilla pend">Saldo ${fDinero(s)}</span>` : '<span class="pastilla si">Pagado</span>';
+}
+const numOnull = (v) => (v === '' || v == null ? null : Number(String(v).replace(/[$,\s]/g, '')));
+
+// ---------- fecha de entrega ----------
+function pildoraEntrega(u) {
+  if (!u.fecha_promesa || u.fecha_entrega) return '';
+  const tipo = estatusDe(u)?.tipo;
+  const faltan = dias(hoyISO(), u.fecha_promesa);
+  if (tipo === 'lista') return `<span class="dias dias-verde" title="Entrega prometida ${fFecha(u.fecha_promesa)}">Lista</span>`;
+  if (faltan < 0) return `<span class="dias dias-rojo" title="Prometida el ${fFecha(u.fecha_promesa)}">Atrasada ${-faltan} d</span>`;
+  const txt = faltan === 0 ? 'Entrega hoy' : faltan === 1 ? 'Entrega mañana' : `Entrega ${fFecha(u.fecha_promesa).slice(0, 5)}`;
+  return `<span class="dias dias-${faltan <= 2 ? 'naranja' : 'gris'}" title="Entrega prometida ${fFecha(u.fecha_promesa)}">${txt}</span>`;
+}
+const buscable = (u) => [u.folio, u.vin, u.tipo, u.marca, u.modelo, u.color, u.material, u.trabajo, D.cobros.get(u.id)?.cliente, D.cobros.get(u.id)?.telefono, nombrePersona(u.asignado_a)];
+const coincide = (u, q) => !q || buscable(u).some((v) => String(v || '').toLowerCase().includes(q));
+
+function tarjetaPieza(u, conEstatus) {
+  const foto = fotosDe(u.id)[0];
+  const cb = puede('dinero') ? D.cobros.get(u.id) : null;
+  const quien = yo.rol === 'editor' ? '' : (u.asignado_a ? esc(nombrePersona(u.asignado_a)) : '<span class="tenue">Sin asignar</span>');
+  return `<article class="tarjeta-u" data-id="${u.id}">
+    ${foto ? `<img class="miniatura" data-foto="${foto.id}" alt="">` : '<div class="miniatura sin">sin foto</div>'}
+    <div class="tu-cab"><span class="mono tu-folio">${esc(u.folio || '—')}</span><span class="tu-ag">${quien}</span>${pildoraDias(dias(u.fecha_ingreso))}</div>
+    <div class="tu-veh">${vehiculo(u) || '<span class="tenue">Sin descripción</span>'}</div>
+    <div class="tu-sub">${esc((u.trabajo || '').slice(0, 70))}${cb?.cliente ? ` · ${esc(cb.cliente)}` : ''}${pendiente(u)}</div>
+    <div class="tu-pie">${conEstatus ? etiquetaEstatus(estatusDe(u)) : ''}${pildoraEntrega(u)}
+      ${puede('avance') ? `<button class="boton chico" data-mover="${u.id}">Avance</button>` : ''}</div>
+  </article>`;
+}
+
+// ================= TABLERO / MIS TRABAJOS =================
+function vistaTablero() {
+  const p = new URLSearchParams(location.hash.split('?')[1] || '');
+  const vista = p.get('vista') === 'entrega' ? 'entrega' : 'estatus';
+  const artesana = yo.rol === 'editor';
+  app.innerHTML = `
+    <div class="entre">
+      <div><h1>${artesana ? 'Mis trabajos' : 'Piezas en proceso'} <span class="tenue" id="cuantas" style="font-weight:400"></span></h1>
+        <div class="leyenda">Días desde que se recibió: ${pildoraDias(3)} hasta 7 ${pildoraDias(10)} 8 a 15 ${pildoraDias(20)} 16 a 30 ${pildoraDias(45)} más de 30</div></div>
+      ${puede('editar') ? '<a class="boton primario grande" href="#/nueva">+ Recibir pieza</a>' : ''}
+    </div>
+    <div class="barra-filtros">
+      <input type="search" id="t-buscar" placeholder="Buscar folio, marca, trabajo${artesana ? '' : ', cliente'}…" value="${esc(p.get('q') || '')}">
+      ${artesana ? '' : `<select id="t-artesana"><option value="">Todas las artesanas</option><option value="-">Sin asignar</option>${opcionesArtesanas(p.get('a')).replace('<option value="">— Sin asignar —</option>', '')}</select>`}
+      <span style="margin-left:auto" class="fila">
+        <a class="chip ${vista === 'estatus' ? 'activo' : ''}" href="#/?vista=estatus">Por estatus</a>
+        <a class="chip ${vista === 'entrega' ? 'activo' : ''}" href="#/?vista=entrega">Por entrega</a>
+      </span>
+    </div>
+    <div id="tablero"></div>`;
+  const caja = $('#tablero');
+  const pintar = () => {
+    const q = $('#t-buscar').value.trim().toLowerCase();
+    const a = $('#t-artesana')?.value || '';
+    const lista = vivos('unidades').filter(enTaller)
+      .filter((u) => !a || (a === '-' ? !u.asignado_a : u.asignado_a === a))
+      .filter((u) => coincide(u, q))
+      .sort(vista === 'entrega'
+        ? (x, y) => String(x.fecha_promesa || '9999').localeCompare(String(y.fecha_promesa || '9999'))
+        : (x, y) => (dias(y.fecha_ingreso) ?? -1) - (dias(x.fecha_ingreso) ?? -1));
+    $('#cuantas').textContent = `(${lista.length})`;
+    if (!lista.length) {
+      caja.innerHTML = `<div class="panel vacio">${q || a ? 'No hay piezas con esos filtros.' : artesana ? 'No tienes piezas asignadas por ahora.' : 'No hay piezas en proceso.'}</div>`;
+      return;
+    }
+    if (vista === 'entrega') caja.innerHTML = `<div class="rejilla-tarjetas">${lista.map((u) => tarjetaPieza(u, true)).join('')}</div>`;
+    else {
+      const columnas = estatusOrdenados().filter((e) => e.tipo !== 'entregada' && (e.activo !== false || lista.some((u) => u.estatus_id === e.id)));
+      const sin = lista.filter((u) => !columnas.some((e) => e.id === u.estatus_id));
+      caja.innerHTML = `<div class="tablero">${columnas.map((e) => {
+        const de = lista.filter((u) => u.estatus_id === e.id);
+        return `<section class="columna" style="--c:${esc(e.color)}"><header>${esc(e.nombre)}<span class="cuenta">${de.length}</span></header>${de.length ? de.map((u) => tarjetaPieza(u, false)).join('') : '<div class="vacia">—</div>'}</section>`;
+      }).join('')}${sin.length ? `<section class="columna"><header>Sin estatus<span class="cuenta">${sin.length}</span></header>${sin.map((u) => tarjetaPieza(u, true)).join('')}</section>` : ''}</div>`;
+    }
+    activarFotos(caja);
+  };
+  caja.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mover]');
+    if (b) { e.stopPropagation(); return moverEstatus(D.unidades.get(b.dataset.mover), pintar); }
+    const t = e.target.closest('.tarjeta-u');
+    if (t) location.hash = `#/pieza/${t.dataset.id}`;
+  });
+  $('#t-buscar').addEventListener('input', pintar);
+  $('#t-artesana')?.addEventListener('change', pintar);
+  pintar();
+  return pintar;
+}
+
+// ================= RECIBIR PIEZA (solo admin) =================
+function vistaNuevaPieza() {
+  const inicial = estatusOrdenados().find((e) => e.tipo === 'inicio' && e.activo !== false) || estatusOrdenados()[0];
+  const promesa = sumarDias(hoyISO(), Number(cfg('dias_entrega')) || 15);
+  app.innerHTML = `<a href="#/" class="tenue">← Tablero</a><h1 class="separa">Recibir pieza</h1>
+    <form id="f-nueva" novalidate>
+      <section class="panel rejilla"><h2 class="ancho">Cliente</h2>
+        <label>Nombre *<input name="cliente" autocomplete="off"></label>
+        <label>Teléfono (WhatsApp)<input name="telefono" inputmode="tel" autocomplete="off"></label>
+        <label>Correo<input name="correo" type="email" autocomplete="off"></label>
+        <div id="previa" class="ancho"></div></section>
+      <section class="panel rejilla separa"><h2 class="ancho">Pieza</h2>
+        <label>Tipo<select name="tipo">${TIPOS_PIEZA.map((t) => `<option>${t}</option>`).join('')}</select></label>
+        <label>Marca<input name="marca" placeholder="Ej. Louis Vuitton"></label>
+        <label>Modelo<input name="modelo" placeholder="Ej. Speedy 30"></label>
+        <label>Color<input name="color"></label>
+        <label>Material<input name="material" placeholder="Piel, lona, gamuza…"></label>
+        <label>No. de serie / código<input name="vin" class="mayus" autocomplete="off"></label>
+        <label class="ancho">Trabajo a realizar *<textarea name="trabajo" placeholder="Ej. Limpieza profunda, tintura de asas y cambio de cierre"></textarea></label>
+        <label class="ancho">Cómo llega (detalles, rayones, faltantes)<textarea name="notas"></textarea></label>
+        <label class="ancho">Fotos de cómo llega<input type="file" name="fotos" accept="image/*" multiple></label></section>
+      <section class="panel rejilla separa"><h2 class="ancho">Entrega</h2>
+        <label>Fecha de recepción<input type="date" name="fecha_ingreso" value="${hoyISO()}" required></label>
+        <label>Fecha de entrega<input type="date" name="fecha_promesa" value="${promesa}"></label>
+        <label>Artesana<select name="asignado_a">${opcionesArtesanas('')}</select></label>
+        <label>Estatus inicial<select name="estatus_id">${opcionesEstatus(inicial?.id)}</select></label></section>
+      <section class="panel rejilla separa"><h2 class="ancho">Cobro</h2>
+        <label>Precio<input name="precio" inputmode="decimal" placeholder="0.00"></label>
+        <label>Anticipo<input name="anticipo" inputmode="decimal" placeholder="0.00"></label>
+        <label>Forma de pago del anticipo<select name="forma_pago"><option value=""></option>${FORMAS_COBRO.map((f) => `<option>${f}</option>`).join('')}</select></label>
+        <p class="tenue ancho" id="saldo-previo"></p></section>
+      <div class="fila fin separa"><button class="boton primario grande">Guardar pieza</button></div>
+    </form>`;
+  const f = $('#f-nueva');
+  const saldo = () => {
+    const pr = numOnull(f.precio.value) || 0, an = numOnull(f.anticipo.value) || 0;
+    $('#saldo-previo').textContent = pr ? `Saldo al entregar: ${fDinero(Math.max(0, pr - an))}` : '';
+  };
+  f.precio.addEventListener('input', saldo); f.anticipo.addEventListener('input', saldo);
+  f.addEventListener('input', (e) => e.target.classList.remove('falta'));
+  // Cliente que ya vino: se ofrecen sus datos.
+  f.telefono.addEventListener('change', () => {
+    const tel = f.telefono.value.replace(/\D/g, '').slice(-10);
+    const previo = tel.length === 10 && vivos('cobros').find((c) => String(c.telefono || '').replace(/\D/g, '').endsWith(tel));
+    $('#previa').innerHTML = previo ? `<div class="alerta">Este teléfono ya es de <b>${esc(previo.cliente || '')}</b>. <button type="button" class="boton chico" id="copiar">Usar sus datos</button></div>` : '';
+    $('#copiar')?.addEventListener('click', () => { for (const k of ['cliente', 'correo']) if (previo[k] && !f[k].value) f[k].value = previo[k]; $('#previa').innerHTML = ''; });
+  });
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = datosForm(f);
+    const faltan = [['cliente', 'Nombre del cliente'], ['trabajo', 'Trabajo a realizar']].filter(([n]) => !d[n]);
+    $$('.falta', f).forEach((x) => x.classList.remove('falta'));
+    if (faltan.length) {
+      faltan.forEach(([n]) => f[n].classList.add('falta'));
+      f[faltan[0][0]].focus();
+      return aviso(`Falta: ${faltan.map(([, t]) => t).join(' y ')}.`, 'roja');
+    }
+    const precio = numOnull(d.precio), anticipo = numOnull(d.anticipo);
+    if ([precio, anticipo].some((n) => n != null && !(n >= 0))) return aviso('Precio y anticipo van en números, por ejemplo 1500.', 'roja');
+    if (precio != null && anticipo > precio) return aviso('El anticipo es mayor que el precio.', 'roja');
+    if (f.dataset.guardando) return;
+    const u = {
+      id: crypto.randomUUID(), folio: null, tipo: d.tipo, marca: d.marca || null, modelo: d.modelo || null, color: d.color || null,
+      material: d.material || null, vin: d.vin.toUpperCase() || null, trabajo: d.trabajo, notas: d.notas || null,
+      fecha_ingreso: d.fecha_ingreso || hoyISO(), fecha_promesa: d.fecha_promesa || null, asignado_a: d.asignado_a || null,
+      estatus_id: d.estatus_id || null, origen: 'app', archivada: false, borrado: false,
+    };
+    const cb = {
+      unidad_id: u.id, cliente: d.cliente, telefono: d.telefono || null, correo: d.correo || null, precio, anticipo,
+      fecha_anticipo: anticipo ? u.fecha_ingreso : null, forma_pago: d.forma_pago || null, liquidado: false, borrado: false,
+    };
+    if (!(await confirmarPieza(u, cb, f.fotos.files.length))) return;
+    f.dataset.guardando = '1';
+    $$('button', f).forEach((b) => (b.disabled = true));
+    try {
+      await guardar('unidades', u, 'nuevo');
+      await guardar('cobros', cb, 'nuevo');
+      await registrarAvance(u, u.estatus_id, u.fecha_ingreso, null);
+      const reducidas = [];
+      for (const a of f.fotos.files) {
+        const b = await reducirImagen(a);
+        reducidas.push(b);
+        await guardarFoto(u.id, b, a.name.replace(/\.\w+$/, '') + '.jpg');
+      }
+      aviso(navigator.onLine ? 'Pieza registrada.' : 'Pieza guardada en el teléfono. Se sube cuando haya internet.', 'ok');
+      // La ventana se abre ya en la ficha (al cambiar de pantalla se cierran las ventanas).
+      window.addEventListener('hashchange', () => despuesDeRecibir(u.id, reducidas), { once: true });
+      location.hash = `#/pieza/${u.id}`;
+    } catch (e) { aviso(e.message, 'roja'); delete f.dataset.guardando; $$('button', f).forEach((b) => (b.disabled = false)); }
+  });
+}
+
+function confirmarPieza(u, cb, nFotos) {
+  return new Promise((listo) => {
+    const fila = (t, v) => (v ? `<div><dt>${t}</dt><dd>${v}</dd></div>` : '');
+    const m = abrirModal(`<h2>Verifica que la información esté correcta</h2>
+      <dl class="datos separa">
+        ${fila('Cliente', esc([cb.cliente, cb.telefono, cb.correo].filter(Boolean).join(' · ')))}
+        ${fila('Pieza', vehiculo(u))}${fila('Material', esc(u.material))}${fila('No. de serie', u.vin && `<span class="mono">${esc(u.vin)}</span>`)}
+        ${fila('Trabajo', esc(u.trabajo))}${fila('Cómo llega', esc(u.notas))}${fila('Fotos', nFotos ? String(nFotos) : '')}
+        ${fila('Recibida', fFecha(u.fecha_ingreso))}${fila('Entrega', fFecha(u.fecha_promesa))}
+        ${fila('Artesana', esc(nombrePersona(u.asignado_a)) || 'Sin asignar')}${fila('Estatus', esc(D.estatus.get(u.estatus_id)?.nombre || ''))}
+        ${fila('Precio', fDinero(cb.precio))}${fila('Anticipo', fDinero(cb.anticipo))}
+        ${cb.precio ? fila('Saldo', `<b>${fDinero(Math.max(0, (cb.precio || 0) - (cb.anticipo || 0)))}</b>`) : ''}
+      </dl>
+      <div class="fila fin separa"><button type="button" class="boton grande" id="ci-editar">Editar</button>
+        <button type="button" class="boton primario grande" id="ci-listo">Listo</button></div>`);
+    let hecho = false;
+    const alCerrar = () => { if (!m.open) fin(false); };
+    const fin = (v) => { if (hecho) return; hecho = true; m.removeEventListener('close', alCerrar); listo(v); };
+    $('#ci-editar', m).onclick = () => { fin(false); cerrarModal(); };
+    $('#ci-listo', m).onclick = () => { fin(true); cerrarModal(); };
+    m.addEventListener('close', alCerrar);
+    $('#ci-editar', m).focus();
+  });
+}
+
+// Recién recibida: nota de recepción y aviso al cliente.
+function despuesDeRecibir(id, reducidas) {
+  const u = D.unidades.get(id);
+  if (!u) return;
+  const m = abrirModal(`<h2>Pieza recibida</h2>
+    <p class="tenue">${vehiculo(u)} · ${esc(D.cobros.get(id)?.cliente || '')}</p>
+    <div class="fila separa">
+      <button class="boton primario grande" id="dr-nota">Nota de recepción (PDF)</button>
+      <button class="boton verde grande" id="dr-wa">Avisar al cliente</button>
+      <button class="boton" id="dr-listo">Listo</button></div>`);
+  $('#dr-nota', m).onclick = () => notaRecepcion(id);
+  $('#dr-wa', m).onclick = () => compartirAvance(D.unidades.get(id) || u, [], [], { alta: true, archivos: reducidas });
+  $('#dr-listo', m).onclick = cerrarModal;
+}
+
+// ================= FICHA DE LA PIEZA =================
+function vistaPieza(id) {
+  const u = D.unidades.get(id);
+  if (!u || u.borrado) { app.innerHTML = `<div class="panel vacio">${yo.rol === 'editor' ? 'Esta pieza no está asignada a ti.' : 'La pieza no existe en este teléfono.'} <a href="#/">Regresar</a></div>`; return; }
+  const est = estatusDe(u);
+  const cb = puede('dinero') ? D.cobros.get(id) : null;
+  const admin = puede('editar');
+  const avances = vivos('historial').filter((h) => h.unidad_id === id)
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(b.creado_en || '').localeCompare(String(a.creado_en || '')));
+  const fotos = fotosDe(id);
+  const dato = (t, v) => (v ? `<div><dt>${t}</dt><dd>${v}</dd></div>` : '');
+  app.innerHTML = `
+    <a href="#/" class="tenue">← ${yo.rol === 'editor' ? 'Mis trabajos' : 'Tablero'}</a>
+    ${u.archivada ? '<p class="alerta separa">Pieza archivada: no aparece en el tablero.</p>' : ''}
+    <div class="entre separa">
+      <div><h1><span class="mono">${esc(u.folio || 'Sin folio')}</span> · ${vehiculo(u) || 'Pieza'}${pendiente(u)}</h1>
+        <p>${etiquetaEstatus(est)} ${pildoraDias(dias(u.fecha_ingreso, u.fecha_entrega || undefined))} ${pildoraEntrega(u)}</p></div>
+      <div class="fila">
+        ${puede('avance') ? '<button class="boton primario" id="b-mover">Avance / nota</button>' : ''}
+        ${puede('dinero') ? '<button class="boton" id="b-nota">Nota de recepción</button><button class="boton verde" id="b-compartir">Compartir avance</button>' : ''}
+        ${admin ? `<button class="boton" id="b-editar">Editar</button><button class="boton" id="b-archivar">${u.archivada ? 'Desarchivar' : 'Archivar'}</button>
+          <button class="boton peligro" id="b-eliminar">Eliminar</button>` : ''}
+      </div>
+    </div>
+    <div class="columnas separa">
+      <div>
+        <section class="panel"><h2>Pieza</h2><dl class="datos">
+          ${dato('Tipo', esc(u.tipo))}${dato('Marca', esc(u.marca))}${dato('Modelo', esc(u.modelo))}${dato('Color', esc(u.color))}${dato('Material', esc(u.material))}
+          ${dato('No. de serie', u.vin && `<span class="mono">${esc(u.vin)}</span>`)}
+          ${dato('Trabajo', esc(u.trabajo))}${dato('Cómo llegó', esc(u.notas))}
+          ${dato('Recibida', fFecha(u.fecha_ingreso))}${dato('Entrega prometida', fFecha(u.fecha_promesa))}${dato('Terminada', fFecha(u.fecha_terminacion))}${dato('Entregada', fFecha(u.fecha_entrega))}
+          ${yo.rol === 'editor' ? '' : `<div><dt>Artesana</dt><dd>${admin ? `<select id="s-artesana">${opcionesArtesanas(u.asignado_a)}</select>` : esc(nombrePersona(u.asignado_a)) || 'Sin asignar'}</dd></div>`}
+        </dl></section>
+        <section class="panel"><div class="entre"><h2>Fotos (${fotos.length})</h2>
+          ${puede('fotos') ? '<label class="boton chico">+ Agregar fotos<input type="file" id="i-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
+          ${fotos.length ? `<div class="galeria">${fotos.map((x) => `<a href="#" data-ver="${x.id}"><img data-foto="${x.id}" alt="Foto"></a>`).join('')}</div>` : '<p class="tenue">Sin fotos.</p>'}
+          <p class="tenue chica">Las fotos se guardan privadas en el Drive del negocio.</p></section>
+      </div>
+      <div>
+        <section class="panel"><h2>Avances</h2>
+          ${avances.length ? `<ol class="linea-tiempo">${avances.map((h) => `<li><div><strong>${esc(D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota')}</strong> <span class="tenue">${fFecha(h.fecha)}${h.creado_por && yo.rol !== 'editor' && nombrePersona(h.creado_por) ? ' · ' + esc(nombrePersona(h.creado_por)) : ''}</span>${pendiente(h)}</div>${h.comentario ? `<div>${esc(h.comentario)}</div>` : ''}</li>`).join('')}</ol>` : '<p class="tenue">Sin avances.</p>'}
+        </section>
+        ${puede('dinero') ? `<section class="panel"><div class="entre"><h2>Cliente y cobro</h2>${admin ? '<button class="boton chico" id="b-cobro">Editar</button>' : ''}</div>
+          <p>${estadoCobro(cb)}${pendiente(cb)}</p>
+          <dl class="datos">${dato('Cliente', esc(cb?.cliente))}${dato('Teléfono', esc(cb?.telefono))}${dato('Correo', esc(cb?.correo))}
+            ${dato('Precio', fDinero(cb?.precio))}${dato('Anticipo', cb?.anticipo ? `${fDinero(cb.anticipo)} <span class="tenue">${fFecha(cb.fecha_anticipo)} ${esc(cb.forma_pago || '')}</span>` : '')}
+            ${dato('Saldo', cb?.precio ? `<b>${fDinero(saldoDe(cb))}</b>` : '')}${dato('Notas', esc(cb?.notas))}</dl>
+          ${admin && cb && !cb.liquidado && saldoDe(cb) > 0 ? '<button class="boton verde separa" id="b-liquidar">Liquidar saldo</button>' : ''}
+        </section>` : ''}
+        ${puede('dinero') ? panelComprasUnidad(u) : ''}
+      </div>
+    </div>`;
+  activarFotos(app);
+  const repintar = () => vistaPieza(id);
+  $('#b-mover')?.addEventListener('click', () => moverEstatus(u, repintar));
+  $('#b-nota')?.addEventListener('click', () => notaRecepcion(id));
+  $('#b-compartir')?.addEventListener('click', () => compartirAvance(u, avances, fotos));
+  $('#b-eliminar')?.addEventListener('click', () => eliminarUnidad(u, fotos.length, avances.length));
+  $('#b-editar')?.addEventListener('click', () => editarPieza(u, repintar));
+  $('#b-cobro')?.addEventListener('click', () => editarCobro(u, repintar));
+  $('#b-liquidar')?.addEventListener('click', () => liquidar(u, repintar));
+  if (puede('dinero')) activarComprasUnidad(u, repintar);
+  $('#s-artesana')?.addEventListener('change', async (e) => {
+    await guardar('unidades', { id, asignado_a: e.target.value || null });
+    aviso(e.target.value ? `Asignada a ${nombrePersona(e.target.value)}.` : 'Pieza sin asignar.', 'ok');
+  });
+  $('#b-archivar')?.addEventListener('click', async () => {
+    await guardar('unidades', { id, archivada: !u.archivada });
+    aviso(u.archivada ? 'Pieza de regreso en el tablero.' : 'Pieza archivada.', 'ok');
+    repintar();
+  });
+  $('#i-fotos')?.addEventListener('change', async (ev) => {
+    for (const a of ev.target.files) {
+      try { await guardarFoto(id, await reducirImagen(a), a.name.replace(/\.\w+$/, '') + '.jpg'); } catch (e) { aviso(e.message, 'roja'); }
+    }
+    aviso(navigator.onLine ? 'Fotos guardadas; subiendo…' : 'Fotos guardadas en el teléfono. Se suben cuando haya internet.', 'ok');
+    repintar();
+  });
+  app.querySelectorAll('[data-ver]').forEach((a) => a.addEventListener('click', async (ev) => {
+    ev.preventDefault();
+    const url = await urlFoto(a.dataset.ver);
+    if (url) abrirModal(`<img src="${url}" alt="Foto" class="foto-grande">`);
+  }));
+  return repintar;
+}
+
+function editarPieza(u, alTerminar) {
+  const campo = (n, t, extra = '') => `<label>${t}<input name="${n}" value="${esc(u[n] ?? '')}" ${extra}></label>`;
+  const fecha = (n, t) => `<label>${t}<input type="date" name="${n}" value="${esc(u[n] || '')}"></label>`;
+  const tipos = TIPOS_PIEZA.includes(u.tipo) || !u.tipo ? TIPOS_PIEZA : [u.tipo, ...TIPOS_PIEZA];
+  const m = abrirModal(`<h2>Editar pieza</h2><form id="f-ed" class="rejilla">
+    ${campo('folio', 'Folio', 'class="mono"')}
+    <label>Tipo<select name="tipo">${tipos.map((t) => `<option ${t === u.tipo ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+    ${campo('marca', 'Marca')}${campo('modelo', 'Modelo')}${campo('color', 'Color')}${campo('material', 'Material')}${campo('vin', 'No. de serie', 'class="mayus"')}
+    ${fecha('fecha_ingreso', 'Recibida')}${fecha('fecha_promesa', 'Entrega prometida')}${fecha('fecha_entrega', 'Entregada')}
+    <label class="ancho">Trabajo<textarea name="trabajo">${esc(u.trabajo || '')}</textarea></label>
+    <label class="ancho">Cómo llegó<textarea name="notas">${esc(u.notas || '')}</textarea></label>
+    <div class="fila fin ancho"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario">Guardar</button></div></form>`);
+  $('[data-cancelar]', m).onclick = cerrarModal;
+  $('#f-ed', m).addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = datosForm(ev.target);
+    d.vin = d.vin.toUpperCase();
+    const c = cambiosDe(u, d);
+    if (!Object.keys(c).length) return cerrarModal();
+    await guardar('unidades', { id: u.id, ...c });
+    cerrarModal(); aviso('Datos guardados.', 'ok'); alTerminar?.();
+  });
+}
+
+function editarCobro(u, alTerminar) {
+  const cb = D.cobros.get(u.id);
+  const v = (k) => esc(cb?.[k] ?? '');
+  const m = abrirModal(`<h2>Cliente y cobro</h2><p class="tenue"><span class="mono">${esc(u.folio || '')}</span> · ${vehiculo(u)}</p><form id="f-cb" class="rejilla">
+    <label>Cliente<input name="cliente" value="${v('cliente')}"></label>
+    <label>Teléfono<input name="telefono" inputmode="tel" value="${v('telefono')}"></label>
+    <label>Correo<input name="correo" type="email" value="${v('correo')}"></label>
+    <label>Precio<input name="precio" inputmode="decimal" value="${v('precio')}"></label>
+    <label>Anticipo<input name="anticipo" inputmode="decimal" value="${v('anticipo')}"></label>
+    <label>Fecha del anticipo<input type="date" name="fecha_anticipo" value="${v('fecha_anticipo')}"></label>
+    <label>Forma de pago<select name="forma_pago"><option value=""></option>${FORMAS_COBRO.map((f) => `<option ${cb?.forma_pago === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
+    <label class="check"><input type="checkbox" name="liquidado" ${cb?.liquidado ? 'checked' : ''}> Liquidado</label>
+    <label>Fecha de liquidación<input type="date" name="fecha_liquidado" value="${v('fecha_liquidado')}"></label>
+    <label class="ancho">Notas<textarea name="notas">${v('notas')}</textarea></label>
+    <div class="fila fin ancho"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario">Guardar</button></div></form>`);
+  $('[data-cancelar]', m).onclick = cerrarModal;
+  $('#f-cb', m).addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = datosForm(ev.target);
+    d.precio = numOnull(d.precio); d.anticipo = numOnull(d.anticipo);
+    if ([d.precio, d.anticipo].some((n) => n != null && !(n >= 0))) return aviso('Precio y anticipo van en números.', 'roja');
+    if (d.liquidado && !d.fecha_liquidado) d.fecha_liquidado = hoyISO();
+    if (cb) {
+      const c = cambiosDe(cb, d);
+      if (Object.keys(c).length) await guardar('cobros', { unidad_id: u.id, ...c });
+    } else await guardar('cobros', { unidad_id: u.id, ...Object.fromEntries(Object.entries(d).map(([k, x]) => [k, x === '' ? null : x])), borrado: false }, 'nuevo');
+    cerrarModal(); aviso('Cobro guardado.', 'ok'); alTerminar?.();
+  });
+}
+
+function liquidar(u, alTerminar) {
+  const cb = D.cobros.get(u.id);
+  const m = abrirModal(`<h2>Liquidar saldo</h2>
+    <p><span class="mono">${esc(u.folio || '')}</span> · ${vehiculo(u)} · ${esc(cb?.cliente || '')}</p>
+    <p class="grande-txt separa">Saldo: <b>${fDinero(saldoDe(cb))}</b></p>
+    <form id="f-liq" class="rejilla separa">
+      <label>Fecha<input type="date" name="fecha" value="${hoyISO()}"></label>
+      <label>Forma de pago<select name="forma">${FORMAS_COBRO.map((f) => `<option>${f}</option>`).join('')}</select></label>
+      <div class="fila fin ancho"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton verde">Marcar liquidado</button></div></form>`);
+  $('[data-cancelar]', m).onclick = cerrarModal;
+  $('#f-liq', m).addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const d = datosForm(ev.target);
+    const nota = `Liquidó ${fDinero(saldoDe(cb))} (${d.forma}) el ${fFecha(d.fecha)}`;
+    await guardar('cobros', { unidad_id: u.id, liquidado: true, fecha_liquidado: d.fecha || hoyISO(), notas: [cb?.notas, nota].filter(Boolean).join('\n') });
+    cerrarModal(); aviso('Saldo liquidado.', 'ok'); alTerminar?.();
+  });
+}
+
+// ================= LISTA DE PIEZAS =================
+function vistaPiezas() {
+  const p = new URLSearchParams(location.hash.split('?')[1] || '');
+  const artesana = yo.rol === 'editor';
+  const dinero = puede('dinero');
+  app.innerHTML = `<div class="entre"><h1>Piezas</h1>${dinero ? '<button class="boton chico" data-excel>Descargar Excel</button>' : ''}</div>
+    <div class="barra-filtros">
+      <input type="search" id="u-buscar" placeholder="Buscar folio, marca, trabajo${artesana ? '' : ', cliente, teléfono'}…" value="${esc(p.get('q') || '')}">
+      ${artesana ? '' : `<select id="u-artesana"><option value="">Todas las artesanas</option><option value="-">Sin asignar</option>${opcionesArtesanas().replace('<option value="">— Sin asignar —</option>', '')}</select>`}
+      <select id="u-estado"><option value="proceso">En proceso</option><option value="entregadas">Entregadas</option><option value="archivadas">Archivadas</option><option value="todas">Todas</option></select>
+    </div><p class="conteo" id="u-conteo"></p><div class="tabla-caja"><table><thead><tr>
+      <th>Folio</th><th>Pieza</th>${dinero ? '<th>Cliente</th>' : ''}<th>Trabajo</th>${artesana ? '' : '<th>Artesana</th>'}<th>Recibida</th><th>Entrega</th><th>Estatus</th>${dinero ? '<th>Cobro</th>' : ''}</tr></thead><tbody id="u-filas"></tbody></table></div>`;
+  const pintar = () => {
+    const q = $('#u-buscar').value.trim().toLowerCase();
+    const a = $('#u-artesana')?.value || '';
+    const est = $('#u-estado').value;
+    const l = vivos('unidades')
+      .filter((u) => est === 'todas' || (est === 'archivadas' ? u.archivada : !u.archivada && (est === 'proceso' ? enTaller(u) : estatusDe(u)?.tipo === 'entregada')))
+      .filter((u) => !a || (a === '-' ? !u.asignado_a : u.asignado_a === a))
+      .filter((u) => coincide(u, q))
+      .sort((x, y) => String(y.fecha_ingreso || '').localeCompare(String(x.fecha_ingreso || '')) || String(y.folio || '').localeCompare(String(x.folio || '')));
+    $('#u-conteo').textContent = `${l.length} pieza${l.length === 1 ? '' : 's'}${l.length > 300 ? ' (se muestran 300; usa la búsqueda)' : ''}`;
+    const cols = 6 + (dinero ? 2 : 0) + (artesana ? 0 : 1);
+    $('#u-filas').innerHTML = l.slice(0, 300).map((u) => `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '—')}</td><td>${vehiculo(u)}</td>
+      ${dinero ? `<td>${esc(D.cobros.get(u.id)?.cliente || '')}</td>` : ''}<td>${esc((u.trabajo || '').slice(0, 60))}</td>
+      ${artesana ? '' : `<td>${esc(nombrePersona(u.asignado_a))}</td>`}<td>${fFecha(u.fecha_ingreso)}</td><td>${fFecha(u.fecha_entrega || u.fecha_promesa)} ${pildoraEntrega(u)}</td>
+      <td>${etiquetaEstatus(estatusDe(u))}</td>${dinero ? `<td>${estadoCobro(D.cobros.get(u.id))}</td>` : ''}</tr>`).join('')
+      || `<tr><td colspan="${cols}" class="tenue">Sin resultados.</td></tr>`;
+  };
+  $('#u-filas').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) location.hash = `#/pieza/${tr.dataset.id}`; });
+  $('#u-buscar').addEventListener('input', pintar);
+  $('#u-artesana')?.addEventListener('change', pintar);
+  $('#u-estado').addEventListener('change', pintar);
+  pintar();
+  return pintar;
+}
+
+// ================= POR COBRAR =================
+function piezasConSaldo() {
+  return vivos('cobros').filter((c) => saldoDe(c) > 0).map((cb) => ({ cb, u: D.unidades.get(cb.unidad_id) })).filter((x) => x.u && !x.u.borrado)
+    .sort((a, b) => (estatusDe(b.u)?.tipo === 'lista') - (estatusDe(a.u)?.tipo === 'lista') || String(a.u.fecha_promesa || '9').localeCompare(String(b.u.fecha_promesa || '9')));
+}
+function vistaCobros() {
+  const filas = piezasConSaldo();
+  const total = filas.reduce((s, x) => s + saldoDe(x.cb), 0);
+  const listas = filas.filter((x) => ['lista', 'entregada'].includes(estatusDe(x.u)?.tipo));
+  const totalListas = listas.reduce((s, x) => s + saldoDe(x.cb), 0);
+  const mes = hoyISO().slice(0, 7);
+  const anticiposMes = vivos('cobros').filter((c) => String(c.fecha_anticipo || '').startsWith(mes)).reduce((s, c) => s + Number(c.anticipo || 0), 0);
+  app.innerHTML = `<div class="entre"><h1>Por cobrar</h1><button class="boton chico" data-excel>Descargar Excel</button></div>
+    <div class="tarjetas separa">
+      <div class="tarjeta"><div class="cifra">${fDinero(total)}</div><div class="etiqueta">Saldo por cobrar (${filas.length})</div></div>
+      <div class="tarjeta"><div class="cifra">${fDinero(totalListas)}</div><div class="etiqueta">De piezas ya listas (${listas.length})</div></div>
+      <div class="tarjeta"><div class="cifra">${fDinero(anticiposMes)}</div><div class="etiqueta">Anticipos de este mes</div></div>
+    </div>
+    <div class="tabla-caja separa"><table><thead><tr><th>Folio</th><th>Cliente</th><th>Pieza</th><th>Estatus</th><th class="derecha">Precio</th><th class="derecha">Anticipo</th><th class="derecha">Saldo</th><th></th></tr></thead><tbody>
+    ${filas.map(({ u, cb }) => `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '')}</td><td>${esc(cb.cliente || '')}<div class="tenue chica">${esc(cb.telefono || '')}</div></td>
+      <td>${vehiculo(u)}</td><td>${etiquetaEstatus(estatusDe(u))} ${pildoraEntrega(u)}</td><td class="derecha">${fDinero(cb.precio)}</td><td class="derecha">${fDinero(cb.anticipo)}</td>
+      <td class="derecha"><b>${fDinero(saldoDe(cb))}</b></td><td>${puede('editar') ? `<button class="boton chico" data-liquidar="${u.id}">Liquidar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="tenue">No hay saldos pendientes.</td></tr>'}
+    </tbody></table></div>`;
+  app.querySelector('tbody').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-liquidar]');
+    if (b) { e.stopPropagation(); return liquidar(D.unidades.get(b.dataset.liquidar), vistaCobros); }
+    const tr = e.target.closest('tr[data-id]');
+    if (tr) location.hash = `#/pieza/${tr.dataset.id}`;
+  });
+  return vistaCobros;
+}
+
+// ================= EXCEL =================
+const encX = (titulos) => titulos.map((t) => ({ v: t, s: 'encabezado' }));
+const dinX = (v) => ({ v: v === '' || v == null ? null : Number(v), s: 'dinero' });
+const fecX = (v) => ({ v: v || null, s: 'fecha' });
+const filtroX = (n, filas) => `A1:${letraCol(n - 1)}${Math.max(1, filas)}`;
+function hojasDelTaller() {
+  const piezas = vivos('unidades').sort((a, b) => String(b.fecha_ingreso || '').localeCompare(String(a.fecha_ingreso || '')));
+  const tP = ['Folio', 'Tipo', 'Marca', 'Modelo', 'Color', 'Material', 'No. de serie', 'Trabajo', 'Artesana', 'Cliente', 'Teléfono', 'Recibida', 'Entrega prometida',
+    'Estatus', 'Entregada', 'Archivada', 'Precio', 'Anticipo', 'Saldo', 'Liquidado'];
+  const filasP = piezas.map((u) => {
+    const c = D.cobros.get(u.id) || {};
+    return [u.folio, u.tipo, u.marca, u.modelo, u.color, u.material, u.vin, u.trabajo, nombrePersona(u.asignado_a), c.cliente, c.telefono,
+      fecX(u.fecha_ingreso), fecX(u.fecha_promesa), estatusDe(u)?.nombre || '', fecX(u.fecha_entrega), u.archivada ? 'Sí' : '',
+      dinX(c.precio), dinX(c.anticipo), c.precio ? dinX(saldoDe(c)) : '', c.liquidado ? 'Sí' : ''];
+  });
+  const conSaldo = piezasConSaldo();
+  const tC = ['Folio', 'Cliente', 'Teléfono', 'Pieza', 'Estatus', 'Entrega prometida', 'Precio', 'Anticipo', 'Saldo'];
+  const filasC = conSaldo.map(({ u, cb }) => [u.folio, cb.cliente, cb.telefono, [u.tipo, u.marca, u.modelo, u.color].filter(Boolean).join(' '), estatusDe(u)?.nombre || '',
+    fecX(u.fecha_promesa), dinX(cb.precio), dinX(cb.anticipo), dinX(saldoDe(cb))]);
+  const totalC = conSaldo.reduce((s, x) => s + saldoDe(x.cb), 0);
+  const tickets = vivos('tickets').sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+  const tT = ['Fecha', 'Proveedor', 'Folio', 'Categoría', 'Descripción', 'Pieza', 'Forma de pago', 'Con factura', 'Total', 'Notas'];
+  const filasT = tickets.map((t) => { const u = D.unidades.get(t.unidad_id); return [fecX(t.fecha), t.proveedor, t.folio, t.categoria, t.descripcion,
+    u ? [u.folio, u.marca, u.modelo].filter(Boolean).join(' · ') : '', t.forma_pago, t.con_factura ? 'Sí' : '', dinX(t.total), t.notas]; });
+  return [
+    { nombre: 'Piezas', anchos: [8, 10, 14, 14, 10, 12, 14, 36, 16, 22, 13, 11, 11, 18, 11, 9, 12, 12, 12, 9],
+      filas: [encX(tP), ...filasP], congelar: 1, filtro: filtroX(tP.length, filasP.length + 1) },
+    { nombre: 'Por cobrar', anchos: [8, 22, 13, 30, 18, 12, 12, 12, 12],
+      filas: [encX(tC), ...filasC, [], ['', '', '', '', '', '', '', { v: 'Total', s: 'negrita' }, { v: totalC, s: 'dineroNegrita' }]], congelar: 1, filtro: filtroX(tC.length, filasC.length + 1) },
+    { nombre: 'Compras', anchos: [12, 22, 10, 16, 36, 16, 14, 10, 13, 30], filas: [encX(tT), ...filasT], congelar: 1, filtro: filtroX(tT.length, filasT.length + 1) },
+  ];
+}
+
+// ================= NOTA DE RECEPCIÓN (PDF) =================
+// Se dibuja en un canvas (tamaño carta, crece si el texto es largo) y se convierte a PDF de una página.
+function dibujarNota(g, n, img) {
+  const X = 12, ANCHO = 191.9;
+  const px = (v) => v * 0.2646;
+  const fuente = (v, b = false) => `${b ? '700 ' : ''}${px(v)}px Arial, Helvetica, sans-serif`;
+  const texto = (t, x, y, { s = 11, b = false, color = '#111', al = 'left' } = {}) => { g.font = fuente(s, b); g.fillStyle = color; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(String(t ?? ''), x, y); };
+  const lineas = (t, w, s, b = false) => {
+    g.font = fuente(s, b);
+    const out = [];
+    for (const parrafo of String(t ?? '').split(/\r?\n/)) {
+      let l = '';
+      for (const p of parrafo.split(/\s+/)) { const prueba = l ? l + ' ' + p : p; if (g.measureText(prueba).width > w && l) { out.push(l); l = p; } else l = prueba; }
+      out.push(l);
+    }
+    return out;
+  };
+  const parrafo = (t, x, y, w, s = 10.5, alto = 4.6, opc = {}) => { const ls = lineas(t, w, s, opc.b); ls.forEach((l, i) => texto(l, x, y + i * alto, { s, ...opc })); return y + ls.length * alto; };
+  const titulo = (t, y) => { g.fillStyle = '#3a3a3a'; g.fillRect(X, y, ANCHO, 6.5); texto(t, X + 2.5, y + 3.3, { s: 10.5, b: true, color: '#fff' }); return y + 10; };
+  const par = (et, v, x, y, w) => { texto(et, x, y, { s: 9, color: '#555' }); return parrafo(v || '—', x, y + 4.4, w, 11, 4.8, { b: true }); };
+
+  // Encabezado
+  let y = 12;
+  let xNombre = X;
+  if (img.logo) {
+    const k = Math.min(42 / img.logo.width, 22 / img.logo.height);
+    g.drawImage(img.logo, X, y, img.logo.width * k, img.logo.height * k);
+    xNombre = X + img.logo.width * k + 5;
+  }
+  texto(n.negocio, xNombre, y + 4, { s: 16, b: true });
+  let yd = y + 10;
+  for (const l of [...String(n.direccion || '').split(/\r?\n/), n.telefono ? 'Tel. ' + n.telefono : ''].filter(Boolean).slice(0, 4)) { texto(l, xNombre, yd, { s: 9.5, color: '#444' }); yd += 4.2; }
+  texto('NOTA DE RECEPCIÓN', X + ANCHO, y + 3, { s: 13, b: true, al: 'right' });
+  texto(`Folio ${n.folio}`, X + ANCHO, y + 11, { s: 18, b: true, al: 'right', color: '#b91c1c' });
+  texto(`Fecha: ${n.fecha}`, X + ANCHO, y + 18, { s: 10, al: 'right' });
+  y = Math.max(y + 26, yd + 3);
+
+  // Cliente
+  y = titulo('CLIENTE', y);
+  const w3 = (ANCHO - 8) / 3;
+  y = Math.max(par('Nombre', n.cliente, X + 2, y, w3), par('Teléfono', n.tel, X + 2 + w3 + 4, y, w3), par('Correo', n.correo, X + 2 + 2 * (w3 + 4), y, w3)) + 3;
+
+  // Pieza
+  y = titulo('PIEZA', y);
+  y = Math.max(par('Pieza', n.pieza, X + 2, y, w3), par('Material', n.material, X + 2 + w3 + 4, y, w3), par('No. de serie / código', n.serie, X + 2 + 2 * (w3 + 4), y, w3)) + 2;
+  y = par('Trabajo a realizar', n.trabajo, X + 2, y, ANCHO - 4) + 2;
+  y = par('Cómo se recibe', n.estado, X + 2, y, ANCHO - 4) + 3;
+
+  // Fotos de cómo llega
+  if (img.fotos.length) {
+    const lado = 40, sep = (ANCHO - lado * 4) / 3;
+    img.fotos.slice(0, 4).forEach((f, i) => {
+      const k = Math.max(lado / f.width, lado / f.height); // recorte cuadrado al centro
+      const sw = lado / k, sh = lado / k;
+      g.drawImage(f, (f.width - sw) / 2, (f.height - sh) / 2, sw, sh, X + i * (lado + sep), y, lado, lado);
+      g.strokeStyle = '#999'; g.lineWidth = 0.2; g.strokeRect(X + i * (lado + sep), y, lado, lado);
+    });
+    y += lado + 5;
+  }
+
+  // Entrega y cobro
+  y = titulo('ENTREGA Y PAGO', y);
+  const w4 = (ANCHO - 12) / 4;
+  const cajas = [['Entrega estimada', n.entrega], ['Precio', n.precio], ['Anticipo', n.anticipo], ['Saldo al entregar', n.saldo]];
+  cajas.forEach(([et, v], i) => {
+    const x = X + i * (w4 + 4);
+    g.strokeStyle = '#333'; g.lineWidth = 0.3; g.strokeRect(x, y, w4, 14);
+    texto(et, x + w4 / 2, y + 4, { s: 9, color: '#555', al: 'center' });
+    texto(v || '—', x + w4 / 2, y + 10, { s: i === 3 ? 14 : 12.5, b: true, al: 'center' });
+  });
+  y += 20;
+
+  // Condiciones
+  if (n.condiciones) {
+    texto('Condiciones', X, y, { s: 9.5, b: true });
+    y = parrafo(n.condiciones, X, y + 4.5, ANCHO, 9, 3.9, { color: '#333' }) + 4;
+  }
+
+  // Firmas
+  y += 16;
+  g.strokeStyle = '#111'; g.lineWidth = 0.3;
+  for (const [i, t] of ['Firma del cliente', 'Recibió'].entries()) {
+    const x = X + 10 + i * (ANCHO / 2);
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + ANCHO / 2 - 20, y); g.stroke();
+    texto(t, x + (ANCHO / 2 - 20) / 2, y + 4, { s: 9.5, al: 'center' });
+  }
+  return y + 8;
+}
+
+async function crearPdfNota(u) {
+  const cb = D.cobros.get(u.id) || {};
+  const fotos = [];
+  for (const f of fotosDe(u.id).slice(0, 4)) {
+    const url = await urlFoto(f.id);
+    const i = url && (await cargarImagen(url));
+    if (i) fotos.push(i);
+  }
+  const img = { logo: cfg('logo') ? await cargarImagen(cfg('logo')) : null, fotos };
+  const precio = Number(cb.precio) > 0;
+  const n = {
+    negocio: cfg('nombre_taller') || '', direccion: cfg('direccion_taller'), telefono: cfg('telefono_taller'),
+    folio: u.folio, fecha: fFecha(u.fecha_ingreso), cliente: cb.cliente, tel: cb.telefono, correo: cb.correo,
+    pieza: [u.tipo, u.marca, u.modelo, u.color].filter(Boolean).join(' '), material: u.material, serie: u.vin, trabajo: u.trabajo, estado: u.notas,
+    entrega: fFecha(u.fecha_promesa), precio: precio ? fDinero(cb.precio) : '', anticipo: Number(cb.anticipo) > 0 ? fDinero(cb.anticipo) : '',
+    saldo: precio ? fDinero(Math.max(0, Number(cb.precio) - Number(cb.anticipo || 0))) : '', condiciones: cfg('condiciones_recepcion'),
+  };
+  const ANCHO = 215.9, CARTA = 279.4, K = 150 / 25.4;
+  const medir = document.createElement('canvas').getContext('2d');
+  const alto = Math.max(CARTA, dibujarNota(medir, n, img) + 8);
+  const c = document.createElement('canvas');
+  c.width = Math.round(ANCHO * K); c.height = Math.round(alto * K);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.scale(K, K);
+  dibujarNota(g, n, img);
+  return pdfDeCanvas(c, ANCHO, alto);
+}
+
+async function notaRecepcion(id) {
+  let u = D.unidades.get(id);
+  if (!u) return;
+  if (!u.folio && navigator.onLine) {
+    // Se sube ya para que el servidor le dé folio.
+    aviso('Asignando folio…');
+    for (let i = 0; i < 2 && !D.unidades.get(id)?.folio; i++) await sincronizar();
+    u = D.unidades.get(id) || u;
+    document.querySelectorAll('.alerta.flotante').forEach((x) => x.remove());
+  }
+  if (!u.folio) return aviso('Guardada en el teléfono. La nota sale cuando haya internet y el servidor le dé folio.', 'roja');
+  const cliente = D.cobros.get(id)?.cliente || '';
+  const nombre = `Nota ${u.folio} ${cliente}`.replace(/[\\/:*?"<>|]+/g, '').trim() + '.pdf';
+  aviso('Preparando la nota…');
+  let blob;
+  try { blob = await crearPdfNota(u); } catch (e) { return aviso('No se pudo crear el PDF: ' + e.message, 'roja'); }
+  document.querySelectorAll('.alerta.flotante').forEach((x) => x.remove());
+  const archivo = new File([blob], nombre, { type: 'application/pdf' });
+  const texto = `Nota de recepción ${u.folio} — ${cfg('nombre_taller') || ''}`;
+  const url = URL.createObjectURL(blob);
+  const puedeCompartir = !!navigator.canShare?.({ files: [archivo] });
+  const m = abrirModal(`<h2>Nota de recepción ${esc(u.folio)}</h2>
+    <p class="tenue">${esc(cliente)} · ${vehiculo(u)}</p>
+    <div class="fila separa">
+      ${puedeCompartir ? '<button class="boton verde grande" id="pdf-compartir">Enviar por WhatsApp…</button>' : ''}
+      <a class="boton grande" href="${url}" download="${esc(nombre)}">Descargar PDF</a>
+      <a class="boton" href="${url}" target="_blank" rel="noopener">Ver</a>
+    </div>
+    ${puedeCompartir ? '' : '<p class="tenue chica separa">Para mandarla directo por WhatsApp abre la app desde el celular.</p>'}`);
+  $('#pdf-compartir', m)?.addEventListener('click', async () => {
+    try { await navigator.share({ files: [archivo], text: texto }); cerrarModal(); } catch (e) { if (e.name !== 'AbortError') aviso('No se pudo compartir: ' + e.message, 'roja'); }
+  });
+  m.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 60_000), { once: true });
+}
