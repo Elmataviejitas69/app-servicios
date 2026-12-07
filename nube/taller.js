@@ -16,7 +16,7 @@ const dias = (desde, hasta) => (desde ? Math.round((new Date((hasta || hoyISO())
 const sumarDias = (iso, n) => { if (!iso) return null; const d = new Date(String(iso).slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() + Number(n || 0)); return d.toISOString().slice(0, 10); };
 const nivelDias = (d) => (d == null ? 'gris' : d <= 7 ? 'verde' : d <= 15 ? 'ambar' : d <= 30 ? 'naranja' : 'rojo');
 const pildoraDias = (d) => (d == null ? '' : `<span class="dias dias-${nivelDias(d)}" title="Días desde que ingresó"><b>${d}</b> día${d === 1 ? '' : 's'}</span>`);
-const etiquetaEstatus = (e) => (e ? `<span class="etiqueta-est" style="--c:${esc(e.color || '#64748b')}">${esc(e.nombre)}</span>` : '<span class="tenue">Sin estatus</span>');
+const etiquetaEstatus = (e) => (e ? `<span class="etiqueta-est" style="--c:${esc(e.color || '#a99d8b')}">${esc(e.nombre)}</span>` : '<span class="tenue">Sin estatus</span>');
 // Descripción corta de la pieza (tipo, marca, modelo, color).
 const vehiculo = (u) => [u.tipo, u.marca, u.modelo, u.color].filter(Boolean).map(esc).join(' ');
 const vivos = (t) => [...D[t].values()].filter((f) => !f.borrado);
@@ -157,7 +157,7 @@ function eliminarUnidad(u, nFotos, nAvances) {
     <p class="tenue chica">Si solo quieres que no estorbe en el tablero, usa <b>Archivar</b>: no borra nada.</p>
     <label class="separa">Para confirmar escribe <b class="mono">${esc(clave)}</b><input id="e-clave" class="mayus mono" autocomplete="off"></label>
     <div class="fila fin separa"><button type="button" class="boton" id="e-no">Cancelar</button>
-      <button type="button" class="boton primario" id="e-si" disabled style="background:#dc2626;border-color:#dc2626">Eliminar para siempre</button></div>`);
+      <button type="button" class="boton primario" id="e-si" disabled style="background:#9b2c2c;border-color:#9b2c2c">Eliminar para siempre</button></div>`);
   const si = $('#e-si', m);
   $('#e-clave', m).addEventListener('input', (e) => { si.disabled = normalizarPlaca(e.target.value) !== normalizarPlaca(clave); });
   $('#e-no', m).onclick = cerrarModal;

@@ -1,13 +1,13 @@
 /* Panel con usuarios (Supabase). Usa los estilos de la app principal (../estilos.css). */
 .espacio { flex: 1; }
-.quien { color: #cbd5e1; font-size: .85rem; }
+.quien { color: #d9cfbf; font-size: .85rem; }
 .acceso { max-width: 420px; margin: 2rem auto; }
 .pila { display: grid; gap: .8rem; margin-top: 1rem; }
 .enlace { border: none; background: none; color: var(--azul); margin-top: .6rem; padding-left: 0; }
 .chica { font-size: .82rem; }
 .form-usuario { display: grid; grid-template-columns: 2fr 1.4fr 1fr auto; gap: .6rem; align-items: end; margin-bottom: .5rem; }
 .cambios { font-size: .82rem; max-width: 520px; overflow-wrap: anywhere; }
-.alerta.flotante { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); z-index: 50; max-width: min(92vw, 560px); box-shadow: 0 6px 24px rgba(15, 23, 42, .18); }
+.alerta.flotante { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); z-index: 50; max-width: min(92vw, 560px); box-shadow: 0 6px 24px rgba(21, 21, 21, .18); }
 td .boton + .boton { margin-left: .3rem; }
 @media (max-width: 720px) {
   .form-usuario { grid-template-columns: 1fr; }
@@ -18,10 +18,10 @@ td .boton + .boton { margin-left: .3rem; }
 #menu[hidden] { display: none; }
 .sync { border: 0; border-radius: 999px; padding: .25rem .7rem; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .sync::before { content: '●'; margin-right: .35rem; }
-.sync.ok { background: #14532d; color: #bbf7d0; }
-.sync.pend { background: #78350f; color: #fde68a; }
-.sync.fuera { background: #334155; color: #e2e8f0; }
-.sync.error { background: #7f1d1d; color: #fecaca; }
+.sync.ok { background: #2b2723; color: #e7dccb; }
+.sync.pend { background: #4a3f31; color: #f0e2c6; }
+.sync.fuera { background: #3d3832; color: #e7dfd1; }
+.sync.error { background: #5a2020; color: #e6c9c4; }
 #modal .modal-caja { padding: 1.25rem; position: relative; }
 #modal .foto-grande { display: block; max-width: 100%; max-height: calc(100vh - 6rem); margin: 0 auto; border-radius: 8px; }
 .galeria a { display: block; }
@@ -37,8 +37,8 @@ td .boton + .boton { margin-left: .3rem; }
 .lista-est li { display: flex; align-items: center; gap: .5rem; padding: .4rem .6rem; border: 1px solid var(--borde); border-radius: 8px; background: #fff; }
 .lista-est li > :first-child { flex: 1; }
 .gas-o { text-align: center; }
-.medidor-o { width: 100%; max-width: 240px; color: #0f172a; }
-.gas-o input[type="range"] { width: 100%; accent-color: #dc2626; }
+.medidor-o { width: 100%; max-width: 240px; color: #151515; }
+.gas-o input[type="range"] { width: 100%; accent-color: #9b2c2c; }
 .quitar-c { position: static; }
 button:disabled { opacity: .6; cursor: default; }
 
@@ -47,7 +47,7 @@ button:disabled { opacity: .6; cursor: default; }
 @keyframes subir-aviso { from { opacity: 0; transform: translate(-50%, 12px); } }
 @keyframes marca-pop { from { transform: scale(.4); opacity: 0; } }
 #modal[open] .modal-caja { animation: aparecer .18s ease-out; }
-#modal::backdrop { background: rgba(15, 23, 42, .45); }
+#modal::backdrop { background: rgba(21, 21, 21, .45); }
 .alerta.flotante { animation: subir-aviso .2s ease-out; }
 .marca-o.nueva { animation: marca-pop .15s ease-out; }
 .boton, .chip, .ficha-agencia { transition: transform .1s ease, background-color .15s ease, border-color .15s ease; }
@@ -62,7 +62,7 @@ button:disabled { opacity: .6; cursor: default; }
   .conceptos-o td { padding: .15rem; }
   .conceptos-o input { padding-left: .35rem; padding-right: .35rem; }
 }
-input.falta { border-color: #dc2626 !important; box-shadow: 0 0 0 3px rgba(220, 38, 38, .2); }
+input.falta { border-color: #9b2c2c !important; box-shadow: 0 0 0 3px rgba(220, 38, 38, .2); }
 .grande-txt { font-size: 1.15rem; }
 .resultados-u { display: grid; gap: .25rem; margin-top: .35rem; max-height: 220px; overflow: auto; }
 .resultados-u button { text-align: left; border: 1px solid var(--borde); border-radius: 8px; background: #fff; padding: .5rem .6rem; font: inherit; cursor: pointer; }
@@ -72,7 +72,7 @@ input.falta { border-color: #dc2626 !important; box-shadow: 0 0 0 3px rgba(220, 
 
 /* Subir XML de facturas */
 .lista-xml { list-style: none; padding: 0; margin: .5rem 0; max-height: 55vh; overflow: auto; }
-.lista-xml li { padding: .6rem 0; border-bottom: 1px solid var(--borde, #e2e8f0); }
+.lista-xml li { padding: .6rem 0; border-bottom: 1px solid var(--borde, #e7dfd1); }
 .lista-xml select { max-width: 100%; font-size: .85rem; padding: .25rem; }
 .lista-xml label.check { display: flex; align-items: flex-start; gap: .5rem; font-weight: 400; }
 .lista-xml label.check > span { flex: 1; }

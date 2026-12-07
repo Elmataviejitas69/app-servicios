@@ -535,7 +535,7 @@ function hojasDelTaller() {
 function dibujarNota(g, n, img) {
   const X = 12, ANCHO = 191.9;
   const px = (v) => v * 0.2646;
-  const fuente = (v, b = false) => `${b ? '700 ' : ''}${px(v)}px Arial, Helvetica, sans-serif`;
+  const fuente = (v, b = false) => `${b ? '700 ' : ''}${px(v)}px Jost, Arial, Helvetica, sans-serif`;
   const texto = (t, x, y, { s = 11, b = false, color = '#111', al = 'left' } = {}) => { g.font = fuente(s, b); g.fillStyle = color; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(String(t ?? ''), x, y); };
   const lineas = (t, w, s, b = false) => {
     g.font = fuente(s, b);
@@ -563,7 +563,7 @@ function dibujarNota(g, n, img) {
   let yd = y + 10;
   for (const l of [...String(n.direccion || '').split(/\r?\n/), n.telefono ? 'Tel. ' + n.telefono : ''].filter(Boolean).slice(0, 4)) { texto(l, xNombre, yd, { s: 9.5, color: '#444' }); yd += 4.2; }
   texto('NOTA DE RECEPCIÓN', X + ANCHO, y + 3, { s: 13, b: true, al: 'right' });
-  texto(`Folio ${n.folio}`, X + ANCHO, y + 11, { s: 18, b: true, al: 'right', color: '#b91c1c' });
+  texto(`Folio ${n.folio}`, X + ANCHO, y + 11, { s: 18, b: true, al: 'right', color: '#151515' });
   texto(`Fecha: ${n.fecha}`, X + ANCHO, y + 18, { s: 10, al: 'right' });
   y = Math.max(y + 26, yd + 3);
 
@@ -628,6 +628,8 @@ async function crearPdfNota(u) {
     if (i) fotos.push(i);
   }
   const img = { logo: cfg('logo') ? await cargarImagen(cfg('logo')) : null, fotos };
+  // La nota usa la letra de la app (Jost); se espera a que esté lista para que no salga con otra.
+  try { await Promise.all([document.fonts.load('400 16px Jost'), document.fonts.load('700 16px Jost')]); } catch { /* sin Jost usa Arial */ }
   const precio = Number(cb.precio) > 0;
   const n = {
     negocio: cfg('nombre_taller') || '', direccion: cfg('direccion_taller'), telefono: cfg('telefono_taller'),

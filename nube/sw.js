@@ -2,9 +2,9 @@
 // Solo guarda los archivos de la app; los datos viven en IndexedDB y nunca pasan por aquí.
 // Caché con nombre propio de esta carpeta: no choca con otra app publicada en el mismo sitio.
 const BASE = 'app:' + new URL(self.registration.scope).pathname + ':';
-const CACHE = BASE + 'v3';
+const CACHE = BASE + 'v4';
 const ARCHIVOS = ['index.html', 'config.js', 'local.js', 'taller.js', 'ajustes.js', 'pdf.js', 'compras.js', 'excel.js', 'piezas.js', 'nube.js', 'nube.css', 'manifest.webmanifest',
-  '../estilos.css', '../icono.svg'];
+  '../estilos.css', '../icono.svg', '../jost.woff2', '../icono-180.png', '../icono-192.png', '../icono-512.png'];
 const esDeLaApp = (url) => ARCHIVOS.some((a) => url.pathname.endsWith(a.replace('../', '/'))) || url.pathname.endsWith('/nube/');
 
 self.addEventListener('install', (e) => {

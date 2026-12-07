@@ -149,7 +149,7 @@ function editarEstatus(e) {
   const tipos = [['inicio', 'Ingreso (primer estatus)'], ['proceso', 'En proceso'], ['lista', 'Terminada (lista para entregar)'], ['entregada', 'Entregada (sale del tablero)']];
   const m = abrirModal(`<h2>${e ? 'Editar estatus' : 'Nuevo estatus'}</h2><form id="f-est" class="rejilla">
     <label class="ancho">Nombre<input name="nombre" value="${esc(e?.nombre || '')}" required></label>
-    <label>Color<input type="color" name="color" value="${esc(e?.color || '#64748b')}"></label>
+    <label>Color<input type="color" name="color" value="${esc(e?.color || '#a99d8b')}"></label>
     <label>Tipo<select name="tipo">${tipos.map(([k, t]) => `<option value="${k}" ${(e?.tipo || 'proceso') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="check ancho"><input type="checkbox" name="activo" ${e?.activo === false ? '' : 'checked'}> Visible (columna en el tablero)</label>
     <div class="fila fin ancho"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario">Guardar</button></div></form>`);
