@@ -105,23 +105,37 @@ async function cargarImg(img) {
 function activarFotos(el) { $$('img[data-foto]', el).forEach((i) => (observador ? observador.observe(i) : cargarImg(i))); }
 
 // ---------- avance (cambio de estatus) ----------
+// Qué estatus puede poner cada quien (el servidor revisa lo mismo). La artesana llega hasta el Bunker;
+// "Lista para entregar" (recogerla del Bunker) y "Entregada" son de la oficina.
+const TIPOS_POR_ROL = { lector: ['inicio', 'lista', 'entregada'], editor: ['inicio', 'proceso', 'bunker'] };
+const yaSalioDelBunker = (u) => ['lista', 'entregada'].includes(estatusDe(u)?.tipo);
+function estatusPermitido(e, u) {
+  const tipos = TIPOS_POR_ROL[yo?.rol];
+  if (!tipos) return true;
+  if (yo.rol === 'editor' && yaSalioDelBunker(u)) return false;
+  return tipos.includes(e.tipo);
+}
 async function registrarAvance(u, estatusId, fecha, comentario) {
   const e = D.estatus.get(estatusId);
   await guardar('historial', { id: crypto.randomUUID(), unidad_id: u.id, estatus_id: estatusId || null, estatus_nombre: e?.nombre || null, fecha, comentario: comentario || null, borrado: false }, 'avance');
   // Lo mismo que hace el servidor al recibir el avance (para verlo ya, sin internet).
   if (e) await reflejarLocal('unidades', {
     id: u.id, estatus_id: e.id,
-    fecha_terminacion: ['lista', 'entregada'].includes(e.tipo) ? (u.fecha_terminacion || fecha) : u.fecha_terminacion,
+    fecha_terminacion: ['bunker', 'lista', 'entregada'].includes(e.tipo) ? (u.fecha_terminacion || fecha) : u.fecha_terminacion,
     fecha_entrega: e.tipo === 'entregada' ? (u.fecha_entrega || fecha) : u.fecha_entrega,
   });
 }
 function moverEstatus(u, alTerminar) {
+  const sigue = D.estatus.get(siguienteEstatus(u.estatus_id));
+  const porDefecto = yo.rol !== 'lector' && sigue && estatusPermitido(sigue, u) ? sigue.id : null;
+  const opciones = opcionesEstatus(porDefecto, (e) => estatusPermitido(e, u));
+  const nota = yo.rol !== 'editor' ? ''
+    : yaSalioDelBunker(u) ? '<p class="alerta separa">Esta pieza ya la recogieron de tu Bunker: solo puedes agregar una nota.</p>'
+    : '<p class="tenue chica">Cuando la termines, ponla en el estatus del <b>Bunker</b>. «Lista para entregar» y «Entregada» los pone la oficina.</p>';
   const m = abrirModal(`<h2>Cambiar estatus o agregar nota</h2>
-    <p class="tenue"><span class="mono">${esc(u.folio || '')}</span> · ${vehiculo(u)} · ahora: ${etiquetaEstatus(estatusDe(u))}</p>
+    <p class="tenue"><span class="mono">${esc(u.folio || '')}</span> · ${vehiculo(u)} · ahora: ${etiquetaEstatus(estatusDe(u))}</p>${nota}
     <form id="f-mover" class="rejilla">
-      <label>Nuevo estatus<select name="estatus_id"><option value="">— Igual (solo nota) —</option>${yo.rol === 'lector'
-        ? opcionesEstatus(null, (e) => ['inicio', 'entregada'].includes(e.tipo)) // recepción: solo recibir o entregar
-        : opcionesEstatus(siguienteEstatus(u.estatus_id))}</select></label>
+      <label>Nuevo estatus<select name="estatus_id"><option value="">— Igual (solo nota) —</option>${opciones}</select></label>
       <label>Fecha<input type="date" name="fecha" value="${hoyISO()}" required></label>
       <label class="ancho">Comentario (opcional)<textarea name="comentario" placeholder="Ej. Ya se cosió la correa; falta tintura"></textarea></label>
       <div class="fila fin ancho"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario">Guardar</button></div>

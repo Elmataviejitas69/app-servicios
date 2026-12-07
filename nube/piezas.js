@@ -40,6 +40,7 @@ function pildoraEntrega(u) {
   const tipo = estatusDe(u)?.tipo;
   const faltan = dias(hoyISO(), u.fecha_promesa);
   if (tipo === 'lista') return `<span class="dias dias-verde" title="Entrega prometida ${fFecha(u.fecha_promesa)}">Lista</span>`;
+  if (tipo === 'bunker') return `<span class="dias dias-verde" title="Entrega prometida ${fFecha(u.fecha_promesa)}">En Bunker</span>`;
   if (faltan < 0) return `<span class="dias dias-rojo" title="Prometida el ${fFecha(u.fecha_promesa)}">Atrasada ${-faltan} d</span>`;
   const txt = faltan === 0 ? 'Entrega hoy' : faltan === 1 ? 'Entrega mañana' : `Entrega ${fFecha(u.fecha_promesa).slice(0, 5)}`;
   return `<span class="dias dias-${faltan <= 2 ? 'naranja' : 'gris'}" title="Entrega prometida ${fFecha(u.fecha_promesa)}">${txt}</span>`;
@@ -489,6 +490,68 @@ function liquidar(u, alTerminar) {
     await guardar('cobros', { unidad_id: u.id, liquidado: true, fecha_liquidado: d.fecha || hoyISO(), notas: [cb?.notas, nota].filter(Boolean).join('\n') });
     cerrarModal(); aviso('Saldo liquidado.', 'ok'); alTerminar?.();
   });
+}
+
+// ================= BUNKER =================
+// Inventario de piezas terminadas que cada artesana guarda en su Bunker. La oficina las "recoge" (pasan a Lista para entregar).
+const enBunker = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo === 'bunker';
+function fechaBunker(u) {
+  const h = vivos('historial').filter((x) => x.unidad_id === u.id && D.estatus.get(x.estatus_id)?.tipo === 'bunker')
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(b.creado_en).localeCompare(String(a.creado_en)))[0];
+  return h?.fecha || u.fecha_terminacion || null;
+}
+function vistaBunker() {
+  const artesana = yo.rol === 'editor';
+  const bunker = estatusOrdenados().find((e) => e.tipo === 'bunker');
+  const lista = estatusOrdenados().find((e) => e.tipo === 'lista' && e.activo !== false);
+  const recoge = !artesana && !!lista;
+  const piezas = vivos('unidades').filter(enBunker).map((u) => ({ u, desde: fechaBunker(u) }))
+    .sort((a, b) => String(a.desde || '').localeCompare(String(b.desde || '')));
+  const grupos = new Map();
+  for (const p of piezas) { const k = p.u.asignado_a || ''; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); }
+  const nombre = (k) => (k ? nombrePersona(k) || 'Artesana' : 'Sin artesana');
+  const orden = [...grupos.keys()].sort((a, b) => nombre(a).localeCompare(nombre(b)));
+  const fila = ({ u, desde }) => {
+    const n = desde ? dias(desde, hoyISO()) : null;
+    return `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '—')}</td><td>${vehiculo(u)}</td><td>${esc((u.trabajo || '').slice(0, 60))}</td>
+      <td>${desde ? fFecha(desde) : ''} <span class="tenue chica">${n == null ? '' : n === 0 ? 'hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`}</span></td>
+      ${recoge ? `<td class="derecha"><button class="boton chico primario" data-recoger="${u.id}">Recoger</button></td>` : ''}</tr>`;
+  };
+  app.innerHTML = `<div id="bunker"><div class="entre"><h1>${artesana ? 'Mi Bunker' : 'Bunker'} <span class="tenue">(${piezas.length})</span></h1></div>
+    <p class="tenue">${artesana
+      ? `Tus piezas terminadas. Cuando termines una, ponle el estatus <b>${esc(bunker?.nombre || 'del Bunker')}</b> y aparece aquí. La oficina la recoge cuando va a entregarse.`
+      : `Piezas que las artesanas ya terminaron y guardan en su Bunker. ${recoge ? `Al <b>recogerla</b> pasa a «${esc(lista.nombre)}».` : ''}`}</p>
+    ${!bunker ? '<div class="alerta">No hay un estatus de tipo Bunker. ' + (yo.rol === 'admin' ? 'Créalo en Configuración → Estatus.' : 'Pídele a la dueña que lo cree.') + '</div>' : ''}
+    ${!piezas.length ? `<div class="panel vacio separa">${artesana ? 'Tu Bunker está vacío por ahora.' : 'No hay piezas en el Bunker.'}</div>` : orden.map((k) => `
+      ${artesana ? '' : `<h2 class="separa">${esc(nombre(k))} <span class="tenue">· ${grupos.get(k).length}</span></h2>`}
+      <div class="tabla-caja"><table><thead><tr><th>Folio</th><th>Pieza</th><th>Trabajo</th><th>En el Bunker desde</th>${recoge ? '<th></th>' : ''}</tr></thead>
+      <tbody>${grupos.get(k).map(fila).join('')}</tbody></table></div>`).join('')}</div>`;
+  $('#bunker').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-recoger]');
+    if (b) { e.stopPropagation(); return recogerDelBunker(D.unidades.get(b.dataset.recoger), lista); }
+    const tr = e.target.closest('tr[data-id]');
+    if (tr) location.hash = `#/pieza/${tr.dataset.id}`;
+  });
+  return vistaBunker;
+}
+function recogerDelBunker(u, lista) {
+  if (!u || !lista) return;
+  const m = abrirModal(`<h2>Recoger del Bunker</h2>
+    <p><b class="mono">${esc(u.folio || 'Sin folio')}</b> · ${vehiculo(u)}${u.asignado_a ? ` · de <b>${esc(nombrePersona(u.asignado_a))}</b>` : ''}</p>
+    <p>Pasa a ${etiquetaEstatus(lista)} y sale del Bunker de la artesana. Queda anotado en el historial.</p>
+    <label class="separa">Nota (opcional)<input id="r-nota" placeholder="Ej. Revisada, sin detalles"></label>
+    <div class="fila fin separa"><button type="button" class="boton" data-cancelar>Cancelar</button><button type="button" class="boton primario" id="r-si">Sí, recoger</button></div>`);
+  $('[data-cancelar]', m).onclick = cerrarModal;
+  $('#r-si', m).onclick = async () => {
+    $('#r-si', m).disabled = true;
+    try {
+      const nota = $('#r-nota', m).value.trim();
+      await registrarAvance(u, lista.id, hoyISO(), 'Recogida del Bunker' + (nota ? ': ' + nota : ''));
+      cerrarModal();
+      aviso(navigator.onLine ? 'Recogida: ya está lista para entregar.' : 'Guardado en el teléfono. Se sube cuando haya internet.', 'ok');
+      vistaBunker();
+    } catch (e) { aviso(e.message, 'roja'); $('#r-si', m).disabled = false; }
+  };
 }
 
 // ================= LISTA DE PIEZAS =================
