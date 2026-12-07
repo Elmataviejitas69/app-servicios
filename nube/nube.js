@@ -10,11 +10,12 @@ const CLAVE_PERFIL = APP_ID + '-perfil'; // para abrir sin internet
 // ---------- utilidades ----------
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fechaHora = (v) => (v ? new Date(v).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
-const ROL_TXT = { admin: 'Administrador', editor: 'Artesana / técnico', lector: 'Recepción (solo ver)' };
+const ROL_TXT = { admin: 'Administrador', supervisora: 'Supervisora', editor: 'Artesana / técnico', lector: 'Recepción' };
 const ROL_AYUDA = {
   admin: 'Todo: piezas, clientes, cobros, usuarios.',
+  supervisora: 'Ve todas las piezas y los datos del cliente; asigna piezas, registra avances, sube fotos y corrige datos. No ve precios ni pagos.',
   editor: 'Solo ve las piezas que tiene asignadas: cambia estatus, sube fotos y escribe notas. No ve precios ni datos del cliente.',
-  lector: 'Ve todo (piezas, clientes, cobros) sin cambiar nada.',
+  lector: 'Recibe piezas (cliente, precio, anticipo y nota), sube fotos, registra la entrega y cobra saldos. No asigna ni corrige precios.',
 };
 function aviso(texto, tipo = '') {
   document.querySelectorAll('.alerta.flotante').forEach((x) => x.remove()); // uno a la vez (antes se encimaban)
@@ -177,7 +178,7 @@ function pintarBarra(perfil) {
   menu.hidden = !perfil;
   menu.innerHTML = perfil ? [
     ['#/', 'tablero', perfil.rol === 'editor' ? 'Mis trabajos' : 'Tablero'], ['#/piezas', 'piezas', 'Piezas'],
-    ...(perfil.rol === 'editor' ? [] : [['#/cobros', 'cobros', 'Por cobrar'], ['#/compras', 'compras', 'Compras']]),
+    ...(['admin', 'lector'].includes(perfil.rol) ? [['#/cobros', 'cobros', 'Por cobrar'], ['#/compras', 'compras', 'Compras']] : []),
     ...(perfil.rol === 'admin' ? [['#/config', 'config', 'Configuración'], ['#/admin', 'admin', 'Administración']] : []),
   ].map(([h, r, t]) => `<a href="${h}" data-ruta="${r}">${t}</a>`).join('') : '';
   document.getElementById('sync').hidden = !perfil;
@@ -403,10 +404,10 @@ function navegar() {
   const rutas = [
     [/^\/$/, () => vistaTablero(), 'tablero'],
     [/^\/pieza\/([\w-]+)$/, (m) => vistaPieza(m[1]), 'piezas'],
-    [/^\/nueva$/, () => (yo.rol === 'admin' ? vistaNuevaPieza() : (location.hash = '#/')), 'tablero'],
+    [/^\/nueva$/, () => (puede('recibir') ? vistaNuevaPieza() : (location.hash = '#/')), 'tablero'],
     [/^\/piezas$/, () => vistaPiezas(), 'piezas'],
-    [/^\/cobros$/, () => (yo.rol === 'editor' ? (location.hash = '#/') : vistaCobros()), 'cobros'],
-    [/^\/compras$/, () => (yo.rol === 'editor' ? (location.hash = '#/') : vistaCompras()), 'compras'],
+    [/^\/cobros$/, () => (puede('dinero') ? vistaCobros() : (location.hash = '#/')), 'cobros'],
+    [/^\/compras$/, () => (puede('dinero') ? vistaCompras() : (location.hash = '#/')), 'compras'],
     [/^\/config$/, () => (yo.rol === 'admin' ? vistaConfig() : (location.hash = '#/')), 'config'],
     [/^\/admin$/, () => (yo.rol === 'admin' ? pantallaAdmin() : (location.hash = '#/')), 'admin'],
   ];
@@ -458,6 +459,11 @@ async function iniciar() {
     if (!perfil || !perfil.activo) return sesionTerminada('Tu usuario no está activo. Pide al administrador que lo active.');
     const anterior = JSON.parse(localStorage.getItem(CLAVE_PERFIL) || 'null');
     if (anterior && anterior.id !== perfil.id) await borrarLocal(); // otro usuario en este teléfono
+    else if (anterior && anterior.rol !== perfil.rol) {
+      // Le cambiaron el rol: primero sube lo pendiente y luego borra la copia (podía tener datos que ya no le tocan, p. ej. precios).
+      try { await sincronizar(); } catch { /* lo que no suba se pierde, igual que al cerrar sesión */ }
+      await borrarLocal();
+    }
     localStorage.setItem(CLAVE_PERFIL, JSON.stringify(perfil));
   } catch (e) {
     // El servidor respondió que la sesión no vale (no es falta de internet): se cierra.

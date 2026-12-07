@@ -20,7 +20,20 @@ const etiquetaEstatus = (e) => (e ? `<span class="etiqueta-est" style="--c:${esc
 // Descripción corta de la pieza (tipo, marca, modelo, color).
 const vehiculo = (u) => [u.tipo, u.marca, u.modelo, u.color].filter(Boolean).map(esc).join(' ');
 const vivos = (t) => [...D[t].values()].filter((f) => !f.borrado);
-const puede = (accion) => ({ avance: ['admin', 'editor'], fotos: ['admin', 'editor'], editar: ['admin'], dinero: ['admin', 'lector'] }[accion] || []).includes(yo?.rol);
+// Qué ve y hace cada rol en pantalla (la seguridad real la pone el servidor: RLS y triggers en instalar.sql).
+//   lector = Recepción · editor = Artesana · supervisora = asigna y corrige, sin dinero.
+const PERMISOS = {
+  avance: ['admin', 'supervisora', 'editor', 'lector'], // lector: solo estatus de inicio o entrega (o una nota)
+  fotos: ['admin', 'supervisora', 'editor', 'lector'],
+  recibir: ['admin', 'lector'],            // dar de alta piezas nuevas
+  asignar: ['admin', 'supervisora'],       // escoger o cambiar artesana
+  corregir: ['admin', 'supervisora'],      // corregir datos de la pieza (nunca dinero)
+  cliente: ['admin', 'supervisora', 'lector'], // nombre, teléfono y correo del cliente
+  dinero: ['admin', 'lector'],             // precios, anticipos, saldos, compras
+  cobrar: ['admin', 'lector'],             // liquidar saldos
+  editar: ['admin'],                       // cobro completo, archivar, eliminar, compras, configuración
+};
+const puede = (accion) => (PERMISOS[accion] || []).includes(yo?.rol);
 const pendiente = (f) => (f?._pendiente ? ' <span class="pastilla pend" title="Se sube cuando haya internet">por subir</span>' : '');
 
 const estatusOrdenados = () => vivos('estatus').sort((a, b) => (a.orden || 0) - (b.orden || 0));
@@ -30,7 +43,7 @@ const enTaller = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo !== 'en
 const fotosDe = (id) => vivos('fotos').filter((f) => f.unidad_id === id).sort((a, b) => String(a.creado_en).localeCompare(String(b.creado_en)));
 const opcionesAgencias = (sel) => vivos('agencias').filter((a) => a.activa !== false || a.id === sel).sort((a, b) => a.nombre.localeCompare(b.nombre))
   .map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('');
-const opcionesEstatus = (sel) => estatusOrdenados().filter((e) => e.activo !== false || e.id === sel)
+const opcionesEstatus = (sel, filtro = () => true) => estatusOrdenados().filter((e) => (e.activo !== false || e.id === sel) && filtro(e))
   .map((e) => `<option value="${e.id}" ${e.id === sel ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('');
 function siguienteEstatus(id) {
   const l = estatusOrdenados().filter((e) => e.activo !== false);
@@ -106,7 +119,9 @@ function moverEstatus(u, alTerminar) {
   const m = abrirModal(`<h2>Cambiar estatus o agregar nota</h2>
     <p class="tenue"><span class="mono">${esc(u.folio || '')}</span> · ${vehiculo(u)} · ahora: ${etiquetaEstatus(estatusDe(u))}</p>
     <form id="f-mover" class="rejilla">
-      <label>Nuevo estatus<select name="estatus_id"><option value="">— Igual (solo nota) —</option>${opcionesEstatus(siguienteEstatus(u.estatus_id))}</select></label>
+      <label>Nuevo estatus<select name="estatus_id"><option value="">— Igual (solo nota) —</option>${yo.rol === 'lector'
+        ? opcionesEstatus(null, (e) => ['inicio', 'entregada'].includes(e.tipo)) // recepción: solo recibir o entregar
+        : opcionesEstatus(siguienteEstatus(u.estatus_id))}</select></label>
       <label>Fecha<input type="date" name="fecha" value="${hoyISO()}" required></label>
       <label class="ancho">Comentario (opcional)<textarea name="comentario" placeholder="Ej. Ya se cosió la correa; falta tintura"></textarea></label>
       <div class="fila fin ancho"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario">Guardar</button></div>

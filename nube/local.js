@@ -273,12 +273,16 @@ async function quitarCopiaDeEliminadas(ids) {
   }
 }
 
+// La supervisora no puede leer "cobros" (dinero): en su lugar baja "clientes_pieza" (solo nombre, teléfono y correo)
+// y se guarda en el mismo lugar, así las pantallas muestran el cliente sin que el teléfono tenga precios.
+const origenDe = (t) => (t === 'cobros' && typeof yo !== 'undefined' && yo?.rol === 'supervisora' ? 'clientes_pieza' : t);
+
 async function bajarCambios() {
   const nuevas = []; // piezas que llegan por primera vez (p. ej. recién asignadas a una artesana)
   for (const t of TABLAS) {
     let cursor = Number(await metaLeer('cursor:' + t)) || 0;
     for (;;) {
-      const filas = await restSync('GET', `/${t}?select=*&version=gt.${cursor}&order=version.asc&limit=1000`);
+      const filas = await restSync('GET', `/${origenDe(t)}?select=*&version=gt.${cursor}&order=version.asc&limit=1000`);
       if (!filas.length) break;
       if (t === 'unidades' && cursor > 0) nuevas.push(...filas.filter((f) => !f.borrado && !D.unidades.has(f.id)).map((f) => f.id));
       await tx([t], 'readwrite', (x) => { const s = x.objectStore(t); for (const f of filas) s.put(f); });
