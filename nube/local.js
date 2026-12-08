@@ -9,7 +9,7 @@ const TABLAS = ['agencias', 'estatus', 'unidades', 'historial', 'fotos', 'cobros
 const LLAVE_DE = { facturas: 'unidad_id', cobros: 'unidad_id', config: 'clave' };
 const pk = (t) => LLAVE_DE[t] || 'id';
 // Columnas que pone el servidor: nunca se mandan desde el teléfono.
-const DEL_SERVIDOR = new Set(['version', 'creado_en', 'creado_por', 'actualizado_en', 'actualizado_por', 'legacy_id', 'enterada_en']);
+const DEL_SERVIDOR = new Set(['version', 'creado_en', 'creado_por', 'actualizado_en', 'actualizado_por', 'legacy_id', 'enterada_en', 'asignado_antes', 'retiro_visto_en']);
 
 // Datos en memoria (rápido para pintar): D.unidades = Map(id → fila)
 const D = Object.fromEntries(TABLAS.map((t) => [t, new Map()]));

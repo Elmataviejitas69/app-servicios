@@ -12,7 +12,8 @@ async function cargarEquipo() {
   try { ((await metaLeer('equipo')) || []).forEach((p) => equipo.set(p.id, p)); } catch { /* primera vez */ }
   if (!navigator.onLine) return;
   try {
-    const l = await rest('/perfiles?select=id,nombre,correo,rol,activo');
+    // La artesana no lee perfiles: solo los nombres (para "Se reasignó a …").
+    const l = await rest(yo?.rol === 'editor' ? '/nombres_equipo?select=id,nombre' : '/perfiles?select=id,nombre,correo,rol,activo');
     equipo.clear();
     l.forEach((p) => equipo.set(p.id, p));
     await metaPoner('equipo', l);
@@ -35,31 +36,87 @@ function estadoCobro(cb) {
 const numOnull = (v) => (v === '' || v == null ? null : Number(String(v).replace(/[$,\s]/g, '')));
 
 // ---------- fecha de entrega ----------
-function pildoraEntrega(u) {
-  if (!u.fecha_promesa || u.fecha_entrega) return '';
-  const tipo = estatusDe(u)?.tipo;
+// Urgencia: 'roja' si faltan 2 días o menos (o ya se pasó), 'amarilla' si la oficina la marcó urgente y va en tiempo.
+// Ya terminada (Bunker, lista o entregada) deja de ser urgente para la artesana.
+const DIAS_SEM = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+function urgenciaDe(u) {
+  if (u.fecha_entrega || ['bunker', 'lista', 'entregada'].includes(estatusDe(u)?.tipo)) return '';
+  const faltan = u.fecha_promesa ? dias(hoyISO(), u.fecha_promesa) : null;
+  if (faltan != null && faltan <= 2) return 'roja';
+  return u.urgente ? 'amarilla' : '';
+}
+// "mié 10/12 (en 2 días)"
+function cuandoEntrega(u) {
+  if (!u.fecha_promesa) return 'sin fecha de entrega';
+  const [y, m, d] = u.fecha_promesa.split('-').map(Number);
   const faltan = dias(hoyISO(), u.fecha_promesa);
-  if (tipo === 'lista') return `<span class="dias dias-verde" title="Entrega prometida ${fFecha(u.fecha_promesa)}">Lista</span>`;
-  if (tipo === 'bunker') return `<span class="dias dias-verde" title="Entrega prometida ${fFecha(u.fecha_promesa)}">En Bunker</span>`;
-  if (faltan < 0) return `<span class="dias dias-rojo" title="Prometida el ${fFecha(u.fecha_promesa)}">Atrasada ${-faltan} d</span>`;
+  const cuando = faltan < 0 ? `ya se pasó por ${-faltan} día${faltan === -1 ? '' : 's'}` : faltan === 0 ? 'es hoy' : faltan === 1 ? 'mañana' : `en ${faltan} días`;
+  return `${DIAS_SEM[new Date(y, m - 1, d).getDay()]} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')} (${cuando})`;
+}
+function pildoraEntrega(u) {
+  if (u.fecha_entrega) return '';
+  const tipo = estatusDe(u)?.tipo;
+  const t = u.fecha_promesa ? `title="Entrega prometida ${fFecha(u.fecha_promesa)}"` : '';
+  if (tipo === 'lista') return u.fecha_promesa ? `<span class="dias dias-verde" ${t}>Lista</span>` : '';
+  if (tipo === 'bunker') return u.fecha_promesa ? `<span class="dias dias-verde" ${t}>En Bunker</span>` : '';
+  const urg = u.urgente ? 'Urgente · ' : '';
+  if (!u.fecha_promesa) return u.urgente ? '<span class="dias dias-amarillo">Urgente</span>' : '';
+  const faltan = dias(hoyISO(), u.fecha_promesa);
+  if (faltan < 0) return `<span class="dias dias-rojo" ${t}>${urg}Atrasada ${-faltan} d</span>`;
   const txt = faltan === 0 ? 'Entrega hoy' : faltan === 1 ? 'Entrega mañana' : `Entrega ${fFecha(u.fecha_promesa).slice(0, 5)}`;
-  return `<span class="dias dias-${faltan <= 2 ? 'naranja' : 'gris'}" title="Entrega prometida ${fFecha(u.fecha_promesa)}">${txt}</span>`;
+  return `<span class="dias dias-${faltan <= 2 ? 'rojo' : u.urgente ? 'amarillo' : 'gris'}" ${t}>${faltan <= 2 && !urg ? '¡' + txt + '!' : urg + txt}</span>`;
 }
 // ---------- asignación confirmada ("Estoy enterada") ----------
 // enterada_en lo pone el servidor cuando llega el renglón "Enterada" de la artesana asignada; al reasignar se borra.
 const esNuevaParaMi = (u) => yo?.rol === 'editor' && u.asignado_a === yo.id && !u.enterada_en;
 const sinConfirmar = (u) => !!u.asignado_a && !u.enterada_en;
+// Pieza urgente: antes de confirmar, la artesana marca que leyó la urgencia y la fecha de entrega.
+function preguntarUrgencia(u) {
+  const roja = urgenciaDe(u) === 'roja';
+  return new Promise((listo) => {
+    let hecho = false;
+    const m = abrirModal(`<h2>${roja ? '¡Pieza con entrega muy cercana!' : 'Pieza urgente'}</h2>
+      <div class="caja-urgencia urg-${roja ? 'roja' : 'amarilla'}">
+        <div><b>${esc(u.folio || 'Sin folio')} · ${vehiculo(u) || 'Pieza'}</b></div>
+        ${u.urgente ? '<div class="urg-titulo">URGENTE</div>' : ''}
+        <div>Entrega: <b>${esc(cuandoEntrega(u))}</b></div></div>
+      <label class="check separa"><input type="checkbox" id="c-urg"> Sí, leí que es urgente y la fecha de entrega.</label>
+      <div class="fila fin separa"><button type="button" class="boton" data-no>Cancelar</button><button type="button" class="boton primario" data-si disabled>Estoy enterada</button></div>`);
+    m.addEventListener('close', () => { if (!hecho) listo(false); }, { once: true });
+    $('#c-urg', m).addEventListener('change', (e) => ($('[data-si]', m).disabled = !e.target.checked));
+    $('[data-no]', m).onclick = cerrarModal;
+    $('[data-si]', m).onclick = () => { hecho = true; cerrarModal(); listo(true); };
+  });
+}
 async function confirmarEnterada(u) {
+  let nota = 'Confirmó que recibió la pieza';
+  if (urgenciaDe(u)) {
+    if (!(await preguntarUrgencia(u))) return false;
+    nota += `. Leyó que es urgente. Entrega: ${cuandoEntrega(u)}`;
+  }
   await guardar('historial', { id: crypto.randomUUID(), unidad_id: u.id, estatus_id: null, estatus_nombre: 'Enterada', fecha: hoyISO(),
-    comentario: 'Confirmó que recibió la pieza', borrado: false }, 'avance');
+    comentario: nota, borrado: false }, 'avance');
   await reflejarLocal('unidades', { id: u.id, enterada_en: new Date().toISOString() }); // para verlo ya, aun sin internet
   actualizarPuntoMenu();
   aviso(navigator.onLine ? 'Listo. La dueña y la supervisora ya saben que la recibiste.' : 'Listo. Se les avisa en cuanto haya internet.', 'ok');
+  return true;
+}
+// ---------- pieza que se le quitó a la artesana (reasignada o sin asignar) ----------
+// El servidor se la sigue mandando (en gris, sin poder cambiarla) hasta que toque «Enterada»; luego deja de verla.
+const esRetiradaParaMi = (u) => yo?.rol === 'editor' && !u.borrado && u.asignado_a !== yo.id && u.asignado_antes === yo.id && !u.retiro_visto_en;
+const esMiaArtesana = (u) => yo?.rol !== 'editor' || u.asignado_a === yo.id;
+const textoRetiro = (u) => (u.asignado_a ? `Se reasignó a ${nombrePersona(u.asignado_a) || 'otra artesana'}` : 'Se te quitó la asignación');
+async function confirmarRetiro(u) {
+  await guardar('historial', { id: crypto.randomUUID(), unidad_id: u.id, estatus_id: null, estatus_nombre: 'Retirada', fecha: hoyISO(),
+    comentario: u.asignado_a ? `Supo que la pieza se reasignó a ${nombrePersona(u.asignado_a) || 'otra artesana'}` : 'Supo que se le quitó la pieza', borrado: false }, 'avance');
+  await reflejarLocal('unidades', { id: u.id, retiro_visto_en: new Date().toISOString() });
+  actualizarPuntoMenu();
+  aviso('Listo. Esta pieza ya no aparecerá en tus trabajos.', 'ok');
 }
 // Puntito rojo en "Mis trabajos" (y número en el icono de la app, si el teléfono lo permite).
 function actualizarPuntoMenu() {
   if (yo?.rol !== 'editor') return;
-  const n = vivos('unidades').filter((u) => enTaller(u) && esNuevaParaMi(u)).length;
+  const n = vivos('unidades').filter((u) => (enTaller(u) && esNuevaParaMi(u)) || esRetiradaParaMi(u)).length;
   document.querySelector('#menu a[data-ruta="tablero"]')?.classList.toggle('con-punto', n > 0);
   try { if (n) navigator.setAppBadge?.(n); else navigator.clearAppBadge?.(); } catch { /* no soportado */ }
 }
@@ -73,15 +130,26 @@ const coincide = (u, q) => !q || buscable(u).some((v) => String(v || '').toLower
 
 function tarjetaPieza(u, conEstatus) {
   const foto = fotosDe(u.id)[0];
+  const img = foto ? `<img class="miniatura" data-foto="${foto.id}" alt="">` : '<div class="miniatura sin">sin foto</div>';
+  if (esRetiradaParaMi(u)) {
+    return `<article class="tarjeta-u retirada" data-id="${u.id}">${img}
+      <div class="tu-cab"><span class="mono tu-folio">${esc(u.folio || '—')}</span></div>
+      <div class="tu-veh">${vehiculo(u) || 'Pieza'}</div>
+      <div class="tu-sub"><b>${esc(textoRetiro(u))}.</b> Ya no puedes cambiarle el estatus.</div>
+      <div class="tu-pie"><span class="pastilla no">Ya no es tuya</span><button class="boton chico" data-retiro="${u.id}">Enterada</button></div>
+    </article>`;
+  }
   const cb = puede('cliente') ? D.cobros.get(u.id) : null;
   const quien = yo.rol === 'editor' ? '' : (u.asignado_a ? esc(nombrePersona(u.asignado_a)) : '<span class="tenue">Sin asignar</span>');
   const nueva = esNuevaParaMi(u);
-  return `<article class="tarjeta-u${nueva ? ' nueva' : ''}" data-id="${u.id}">
-    ${foto ? `<img class="miniatura" data-foto="${foto.id}" alt="">` : '<div class="miniatura sin">sin foto</div>'}
+  const urg = urgenciaDe(u);
+  const reasignada = yo.rol === 'editor' && u.asignado_antes && u.asignado_antes !== yo.id;
+  return `<article class="tarjeta-u${nueva ? ' nueva' : ''}${urg ? ' urg-' + urg : ''}" data-id="${u.id}">
+    ${img}
     <div class="tu-cab">${nueva ? '<span class="punto-rojo" title="Pieza nueva"></span>' : ''}<span class="mono tu-folio">${esc(u.folio || '—')}</span><span class="tu-ag">${quien}</span>${pildoraDias(dias(u.fecha_ingreso))}</div>
     <div class="tu-veh">${vehiculo(u) || '<span class="tenue">Sin descripción</span>'}</div>
     <div class="tu-sub">${esc((u.trabajo || '').slice(0, 70))}${cb?.cliente ? ` · ${esc(cb.cliente)}` : ''}${pendiente(u)}</div>
-    <div class="tu-pie">${nueva ? '<span class="etiqueta-nueva">Nueva</span>' : ''}${yo.rol !== 'editor' && sinConfirmar(u) ? '<span class="pastilla pend" title="La artesana todavía no confirma que la recibió">Sin confirmar</span>' : ''}${conEstatus ? etiquetaEstatus(estatusDe(u)) : ''}${pildoraEntrega(u)}
+    <div class="tu-pie">${nueva ? '<span class="etiqueta-nueva">Nueva</span>' : ''}${reasignada && nueva ? '<span class="pastilla pend" title="Antes la tenía otra artesana">Reasignada</span>' : ''}${yo.rol !== 'editor' && sinConfirmar(u) ? '<span class="pastilla pend" title="La artesana todavía no confirma que la recibió">Sin confirmar</span>' : ''}${conEstatus ? etiquetaEstatus(estatusDe(u)) : ''}${pildoraEntrega(u)}
       ${nueva ? `<button class="boton chico primario" data-enterada="${u.id}">Estoy enterada</button>` : puede('avance') ? `<button class="boton chico" data-mover="${u.id}">Avance</button>` : ''}</div>
   </article>`;
 }
@@ -89,8 +157,11 @@ function tarjetaPieza(u, conEstatus) {
 // ================= TABLERO / MIS TRABAJOS =================
 function vistaTablero() {
   const p = new URLSearchParams(location.hash.split('?')[1] || '');
-  const vista = p.get('vista') === 'entrega' ? 'entrega' : 'estatus';
   const artesana = yo.rol === 'editor';
+  // La vista elegida se recuerda en este teléfono (la artesana no tiene la lista agrupada: en el celular van tarjetas).
+  const pedida = p.get('vista') || localStorage.getItem('vista-tablero');
+  const vista = ['entrega', 'lista'].includes(pedida) && !(artesana && pedida === 'lista') ? pedida : 'estatus';
+  if (p.get('vista')) localStorage.setItem('vista-tablero', vista);
   app.innerHTML = `
     <div class="entre">
       <div><h1>${artesana ? 'Mis trabajos' : 'Piezas en proceso'} <span class="tenue" id="cuantas" style="font-weight:400"></span></h1>
@@ -102,7 +173,8 @@ function vistaTablero() {
       <input type="search" id="t-buscar" placeholder="Buscar folio, marca, trabajo${artesana ? '' : ', cliente'}…" value="${esc(p.get('q') || '')}">
       ${artesana ? '' : `<select id="t-artesana"><option value="">Todas las artesanas</option><option value="-">Sin asignar</option>${opcionesArtesanas(p.get('a')).replace('<option value="">— Sin asignar —</option>', '')}</select>`}
       <span style="margin-left:auto" class="fila">
-        <a class="chip ${vista === 'estatus' ? 'activo' : ''}" href="#/?vista=estatus">Por estatus</a>
+        ${artesana ? '' : `<a class="chip ${vista === 'lista' ? 'activo' : ''}" href="#/?vista=lista">Lista</a>`}
+        <a class="chip ${vista === 'estatus' ? 'activo' : ''}" href="#/?vista=estatus">${artesana ? 'Por estatus' : 'Tablero'}</a>
         <a class="chip ${vista === 'entrega' ? 'activo' : ''}" href="#/?vista=entrega">Por entrega</a>
       </span>
     </div>
@@ -111,25 +183,33 @@ function vistaTablero() {
   const pintar = () => {
     const q = $('#t-buscar').value.trim().toLowerCase();
     const a = $('#t-artesana')?.value || '';
-    const lista = vivos('unidades').filter(enTaller)
+    const rango = (u) => ({ roja: 2, amarilla: 1 })[urgenciaDe(u)] || 0;
+    const lista = vivos('unidades').filter(enTaller).filter(esMiaArtesana)
       .filter((u) => !a || (a === '-' ? !u.asignado_a : u.asignado_a === a))
       .filter((u) => coincide(u, q))
       .sort(vista === 'entrega'
         ? (x, y) => String(x.fecha_promesa || '9999').localeCompare(String(y.fecha_promesa || '9999'))
-        : (x, y) => (dias(y.fecha_ingreso) ?? -1) - (dias(x.fecha_ingreso) ?? -1))
+        : (x, y) => rango(y) - rango(x) || (dias(y.fecha_ingreso) ?? -1) - (dias(x.fecha_ingreso) ?? -1))
       .sort((x, y) => esNuevaParaMi(y) - esNuevaParaMi(x)); // las nuevas de la artesana, primero
+    // Artesana: las piezas que le quitaron, en gris arriba, hasta que toque «Enterada».
+    const retiradas = artesana ? vivos('unidades').filter(esRetiradaParaMi) : [];
+    const arriba = retiradas.length ? `<section class="panel retiradas"><h2>Se reasignaron (${retiradas.length})</h2>
+      <p class="tenue chica">Estas piezas ya no son tuyas: no puedes cambiarles el estatus. Toca «Enterada» para quitarlas de tu lista.</p>
+      <div class="rejilla-tarjetas">${retiradas.map((u) => tarjetaPieza(u)).join('')}</div></section>` : '';
     $('#cuantas').textContent = `(${lista.length})`;
     pintarAvisosTablero(artesana);
     actualizarPuntoMenu();
     if (!lista.length) {
-      caja.innerHTML = `<div class="panel vacio">${q || a ? 'No hay piezas con esos filtros.' : artesana ? 'No tienes piezas asignadas por ahora.' : 'No hay piezas en proceso.'}</div>`;
+      caja.innerHTML = `${arriba}<div class="panel vacio">${q || a ? 'No hay piezas con esos filtros.' : artesana ? 'No tienes piezas asignadas por ahora.' : 'No hay piezas en proceso.'}</div>`;
+      activarFotos(caja);
       return;
     }
-    if (vista === 'entrega') caja.innerHTML = `<div class="rejilla-tarjetas">${lista.map((u) => tarjetaPieza(u, true)).join('')}</div>`;
+    if (vista === 'entrega') caja.innerHTML = `${arriba}<div class="rejilla-tarjetas">${lista.map((u) => tarjetaPieza(u, true)).join('')}</div>`;
+    else if (vista === 'lista') caja.innerHTML = arriba + listaAgrupada(lista);
     else {
       const columnas = estatusOrdenados().filter((e) => e.tipo !== 'entregada' && (e.activo !== false || lista.some((u) => u.estatus_id === e.id)));
       const sin = lista.filter((u) => !columnas.some((e) => e.id === u.estatus_id));
-      caja.innerHTML = `<div class="tablero">${columnas.map((e) => {
+      caja.innerHTML = `${arriba}<div class="tablero">${columnas.map((e) => {
         const de = lista.filter((u) => u.estatus_id === e.id);
         return `<section class="columna" style="--c:${esc(e.color)}"><header>${esc(e.nombre)}<span class="cuenta">${de.length}</span></header>${de.length ? de.map((u) => tarjetaPieza(u, false)).join('') : '<div class="vacia">—</div>'}</section>`;
       }).join('')}${sin.length ? `<section class="columna"><header>Sin estatus<span class="cuenta">${sin.length}</span></header>${sin.map((u) => tarjetaPieza(u, true)).join('')}</section>` : ''}</div>`;
@@ -141,7 +221,9 @@ function vistaTablero() {
     if (b) { e.stopPropagation(); return moverEstatus(D.unidades.get(b.dataset.mover), pintar); }
     const ent = e.target.closest('[data-enterada]');
     if (ent) { e.stopPropagation(); ent.disabled = true; return confirmarEnterada(D.unidades.get(ent.dataset.enterada)).then(pintar); }
-    const t = e.target.closest('.tarjeta-u');
+    const ret = e.target.closest('[data-retiro]');
+    if (ret) { e.stopPropagation(); ret.disabled = true; return confirmarRetiro(D.unidades.get(ret.dataset.retiro)).then(pintar); }
+    const t = e.target.closest('.tarjeta-u, tr[data-id]');
     if (t) location.hash = `#/pieza/${t.dataset.id}`;
   });
   $('#t-buscar').addEventListener('input', pintar);
@@ -162,6 +244,30 @@ function pintarAvisosTablero(artesana) {
   }
   const n = puede('asignar') ? enProceso.filter(sinConfirmar).length : 0;
   caja.innerHTML = n ? `<p class="alerta separa">${n === 1 ? '1 pieza asignada todavía no la confirma su artesana' : `${n} piezas asignadas todavía no las confirma su artesana`} (dicen «Sin confirmar»).</p>` : '';
+}
+
+// Vista "Lista" (oficina): renglones agrupados por estatus, cada grupo se puede plegar.
+function listaAgrupada(lista) {
+  const grupos = estatusOrdenados().filter((e) => e.tipo !== 'entregada').map((e) => ({ e, l: lista.filter((u) => u.estatus_id === e.id) }));
+  const sin = lista.filter((u) => !grupos.some((g) => g.e.id === u.estatus_id));
+  if (sin.length) grupos.push({ e: { nombre: 'Sin estatus', color: '#999999' }, l: sin });
+  const cliente = puede('cliente');
+  const fila = (u) => {
+    const foto = fotosDe(u.id)[0], cb = cliente ? D.cobros.get(u.id) : null, urg = urgenciaDe(u);
+    return `<tr data-id="${u.id}" class="clic${urg ? ' urg-' + urg : ''}">
+      <td class="lg-foto">${foto ? `<img class="mini" data-foto="${foto.id}" alt="">` : '<div class="mini sin"></div>'}</td>
+      <td class="mono">${esc(u.folio || '—')}</td>
+      <td><b>${vehiculo(u) || 'Pieza'}</b>${pendiente(u)}<div class="tenue chica">${esc((u.trabajo || '').slice(0, 60))}</div></td>
+      ${cliente ? `<td>${esc(cb?.cliente || '')}</td>` : ''}
+      <td>${u.asignado_a ? esc(nombrePersona(u.asignado_a)) : '<span class="tenue">Sin asignar</span>'}${sinConfirmar(u) ? '<div><span class="pastilla pend">Sin confirmar</span></div>' : ''}</td>
+      <td>${pildoraDias(dias(u.fecha_ingreso))}</td>
+      <td>${pildoraEntrega(u)}</td>
+      <td class="derecha">${puede('avance') ? `<button class="boton chico" data-mover="${u.id}">Avance</button>` : ''}</td></tr>`;
+  };
+  return grupos.filter((g) => g.l.length).map(({ e, l }) => `<details class="grupo-estatus" open style="--c:${esc(e.color || '#999999')}">
+    <summary><span class="punto-grupo"></span>${esc(e.nombre)} <span class="cuenta">${l.length}</span></summary>
+    <div class="tabla-caja"><table class="tabla-piezas"><thead><tr><th class="c-foto"></th><th class="c-folio">Folio</th><th>Pieza</th>${cliente ? '<th class="c-cliente">Cliente</th>' : ''}<th class="c-artesana">Artesana</th><th class="c-dias">Días</th><th class="c-entrega">Entrega</th><th class="c-boton"></th></tr></thead>
+    <tbody>${l.map(fila).join('')}</tbody></table></div></details>`).join('');
 }
 
 // ================= RECIBIR PIEZA (admin y recepción; recepción no asigna ni escoge otro estatus) =================
@@ -188,6 +294,7 @@ function vistaNuevaPieza() {
       <section class="panel rejilla separa"><h2 class="ancho">Entrega</h2>
         <label>Fecha de recepción<input type="date" name="fecha_ingreso" value="${hoyISO()}" required></label>
         <label>Fecha de entrega<input type="date" name="fecha_promesa" value="${promesa}"></label>
+        <label class="check casilla-urgente"><input type="checkbox" name="urgente"> Urgente <span class="tenue chica">(la artesana lo verá en amarillo y en el aviso)</span></label>
         ${puede('asignar') ? `<label>Artesana<select name="asignado_a">${opcionesArtesanas('')}</select></label>` : ''}
         ${puede('editar') ? `<label>Estatus inicial<select name="estatus_id">${opcionesEstatus(inicial?.id)}</select></label>`
           : `<input type="hidden" name="estatus_id" value="${esc(inicial?.id || '')}">`}</section>
@@ -230,7 +337,7 @@ function vistaNuevaPieza() {
       id: crypto.randomUUID(), folio: null, tipo: d.tipo, marca: d.marca || null, modelo: d.modelo || null, color: d.color || null,
       material: d.material || null, vin: d.vin.toUpperCase() || null, trabajo: d.trabajo, notas: d.notas || null,
       fecha_ingreso: d.fecha_ingreso || hoyISO(), fecha_promesa: d.fecha_promesa || null, asignado_a: (puede('asignar') && d.asignado_a) || null,
-      estatus_id: d.estatus_id || null, origen: 'app', archivada: false, borrado: false,
+      estatus_id: d.estatus_id || null, urgente: !!d.urgente, origen: 'app', archivada: false, borrado: false,
     };
     const cb = {
       unidad_id: u.id, cliente: d.cliente, telefono: d.telefono || null, correo: d.correo || null, precio, anticipo,
@@ -265,7 +372,7 @@ function confirmarPieza(u, cb, nFotos) {
         ${fila('Cliente', esc([cb.cliente, cb.telefono, cb.correo].filter(Boolean).join(' · ')))}
         ${fila('Pieza', vehiculo(u))}${fila('Material', esc(u.material))}${fila('No. de serie', u.vin && `<span class="mono">${esc(u.vin)}</span>`)}
         ${fila('Trabajo', esc(u.trabajo))}${fila('Cómo llega', esc(u.notas))}${fila('Fotos', nFotos ? String(nFotos) : '')}
-        ${fila('Recibida', fFecha(u.fecha_ingreso))}${fila('Entrega', fFecha(u.fecha_promesa))}
+        ${fila('Recibida', fFecha(u.fecha_ingreso))}${fila('Entrega', fFecha(u.fecha_promesa) + (u.urgente ? ' <span class="dias dias-amarillo">Urgente</span>' : ''))}
         ${puede('asignar') ? fila('Artesana', esc(nombrePersona(u.asignado_a)) || 'Sin asignar') : ''}${fila('Estatus', esc(D.estatus.get(u.estatus_id)?.nombre || ''))}
         ${fila('Precio', fDinero(cb.precio))}${fila('Anticipo', fDinero(cb.anticipo))}
         ${cb.precio ? fila('Saldo', `<b>${fDinero(Math.max(0, (cb.precio || 0) - (cb.anticipo || 0)))}</b>`) : ''}
@@ -301,7 +408,10 @@ function despuesDeRecibir(id, reducidas) {
 // Un renglón del historial: qué pasó, fecha del avance, quién lo registró y a qué hora (la hora la pone el servidor).
 const horaRegistro = (iso) => (iso ? new Date(iso).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 function renglonHistorial(h) {
-  const titulo = !h.estatus_id && h.estatus_nombre === 'Enterada' ? '✓ Enterada' : D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota';
+  const titulo = !h.estatus_id && h.estatus_nombre === 'Enterada' ? '✓ Enterada'
+    : !h.estatus_id && h.estatus_nombre === 'Retirada' ? '✓ Supo que ya no es suya'
+    : !h.estatus_id && h.estatus_nombre === 'Urgencia' ? '⚠ Urgencia'
+    : D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota';
   const sistema = !h.estatus_id && ['Asignación', 'Corrección de datos'].includes(h.estatus_nombre);
   const quien = !h.creado_por ? '' : h.creado_por === yo.id ? 'tú' : yo.rol === 'editor' ? '' : nombrePersona(h.creado_por);
   return `<li${sistema ? ' class="tenue"' : ''}><div><strong>${esc(titulo)}</strong> <span class="tenue">${fFecha(h.fecha)}${quien ? ' · ' + esc(quien) : ''}</span>${pendiente(h)}</div>
@@ -319,15 +429,19 @@ function vistaPieza(id) {
     .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(b.creado_en || '').localeCompare(String(a.creado_en || '')));
   const fotos = fotosDe(id);
   const dato = (t, v) => (v ? `<div><dt>${t}</dt><dd>${v}</dd></div>` : '');
+  const retirada = esRetiradaParaMi(u), urg = urgenciaDe(u);
+  const mia = esMiaArtesana(u); // la artesana solo trabaja en las suyas
   app.innerHTML = `
     <a href="#/" class="tenue">← ${yo.rol === 'editor' ? 'Mis trabajos' : 'Tablero'}</a>
-    ${esNuevaParaMi(u) ? `<div class="aviso-nuevas separa"><span class="punto-rojo"></span><div><b>Te asignaron esta pieza.</b> Revisa el trabajo y las fotos, y confirma que estás enterada.</div><button type="button" class="boton primario" id="b-enterada">Estoy enterada</button></div>` : ''}
+    ${retirada ? `<div class="aviso-retirada separa"><div><b>${esc(textoRetiro(u))}.</b> Ya no es tuya: no puedes cambiarle el estatus, ni agregar notas o fotos. Toca «Enterada» para quitarla de tu lista.</div><button type="button" class="boton" id="b-retiro">Enterada</button></div>` : ''}
+    ${esNuevaParaMi(u) ? `<div class="aviso-nuevas separa${urg ? ' urg-' + urg : ''}"><span class="punto-rojo"></span><div><b>${u.asignado_antes && u.asignado_antes !== yo.id ? 'Te reasignaron esta pieza.' : 'Te asignaron esta pieza.'}</b>${urg ? ` <b>${u.urgente ? 'Es URGENTE.' : 'Entrega muy cercana.'}</b> Entrega: ${esc(cuandoEntrega(u))}.` : ''} Revisa el trabajo y las fotos, y confirma que estás enterada.</div><button type="button" class="boton primario" id="b-enterada">Estoy enterada</button></div>` : ''}
+    ${yo.rol === 'editor' && !retirada && u.asignado_antes && u.asignado_antes !== yo.id ? `<p class="alerta separa">Esta pieza se te reasignó${nombrePersona(u.asignado_antes) ? `: antes la tenía <b>${esc(nombrePersona(u.asignado_antes))}</b>` : ''}. Revisa el historial para ver lo que ya se hizo.</p>` : ''}
     ${u.archivada ? '<p class="alerta separa">Pieza archivada: no aparece en el tablero.</p>' : ''}
     <div class="entre separa">
       <div><h1><span class="mono">${esc(u.folio || 'Sin folio')}</span> · ${vehiculo(u) || 'Pieza'}${pendiente(u)}</h1>
         <p>${etiquetaEstatus(est)} ${pildoraDias(dias(u.fecha_ingreso, u.fecha_entrega || undefined))} ${pildoraEntrega(u)}</p></div>
       <div class="fila">
-        ${puede('avance') ? '<button class="boton primario" id="b-mover">Avance / nota</button>' : ''}
+        ${puede('avance') && mia ? '<button class="boton primario" id="b-mover">Avance / nota</button>' : ''}
         ${puede('dinero') ? '<button class="boton" id="b-nota">Nota de recepción</button><button class="boton verde" id="b-compartir">Compartir avance</button>' : ''}
         ${puede('corregir') ? '<button class="boton" id="b-editar">Editar</button>' : ''}
         ${admin ? `<button class="boton" id="b-archivar">${u.archivada ? 'Desarchivar' : 'Archivar'}</button>
@@ -341,10 +455,10 @@ function vistaPieza(id) {
           ${dato('No. de serie', u.vin && `<span class="mono">${esc(u.vin)}</span>`)}
           ${dato('Trabajo', esc(u.trabajo))}${dato('Cómo llegó', esc(u.notas))}
           ${dato('Recibida', fFecha(u.fecha_ingreso))}${dato('Entrega prometida', fFecha(u.fecha_promesa))}${dato('Terminada', fFecha(u.fecha_terminacion))}${dato('Entregada', fFecha(u.fecha_entrega))}
-          ${yo.rol === 'editor' ? '' : `<div><dt>Artesana</dt><dd>${puede('asignar') ? `<select id="s-artesana">${opcionesArtesanas(u.asignado_a)}</select>` : esc(nombrePersona(u.asignado_a)) || 'Sin asignar'}<div class="confirmacion">${estadoConfirmacion(u)}</div></dd></div>`}
+          ${yo.rol === 'editor' ? '' : `<div><dt>Artesana</dt><dd>${puede('asignar') ? `<select id="s-artesana">${opcionesArtesanas(u.asignado_a)}</select>` : esc(nombrePersona(u.asignado_a)) || 'Sin asignar'}<div class="confirmacion">${estadoConfirmacion(u)}</div>${u.asignado_antes && u.asignado_antes !== u.asignado_a && !u.retiro_visto_en && nombrePersona(u.asignado_antes) ? `<div class="tenue chica">${esc(nombrePersona(u.asignado_antes))} todavía no ve que se le quitó.</div>` : ''}</dd></div>`}
         </dl></section>
         <section class="panel"><div class="entre"><h2>Fotos (${fotos.length})</h2>
-          ${puede('fotos') ? '<label class="boton chico">+ Agregar fotos<input type="file" id="i-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
+          ${puede('fotos') && mia ? '<label class="boton chico">+ Agregar fotos<input type="file" id="i-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
           ${fotos.length ? `<div class="galeria">${fotos.map((x) => `<a href="#" data-ver="${x.id}"><img data-foto="${x.id}" alt="Foto"></a>`).join('')}</div>` : '<p class="tenue">Sin fotos.</p>'}
           <p class="tenue chica">Las fotos se guardan privadas en el Drive del negocio.</p></section>
       </div>
@@ -376,6 +490,7 @@ function vistaPieza(id) {
   $('#b-liquidar')?.addEventListener('click', () => liquidar(u, repintar));
   if (puede('dinero')) activarComprasUnidad(u, repintar);
   $('#b-enterada')?.addEventListener('click', async (e) => { e.target.disabled = true; await confirmarEnterada(u); repintar(); });
+  $('#b-retiro')?.addEventListener('click', async (e) => { e.target.disabled = true; await confirmarRetiro(u); location.hash = '#/'; });
   // Asignar o quitar la artesana: siempre se confirma en una ventana (si se cancela, el selector regresa a como estaba).
   $('#s-artesana')?.addEventListener('change', (e) => {
     const sel = e.target, nueva = sel.value || null;
@@ -384,15 +499,17 @@ function vistaPieza(id) {
     let hecho = false;
     const m = abrirModal(`<h2>${nueva ? 'Confirmar asignación' : 'Quitar asignación'}</h2>
       <p>${nueva ? `¿Asignar la pieza ${pieza} a <b>${esc(nombrePersona(nueva))}</b>?` : `¿Quitarle la pieza ${pieza} a <b>${esc(antes)}</b> y dejarla sin asignar?`}</p>
-      ${nueva && antes ? `<p class="tenue">Se le quitará a ${esc(antes)}: dejará de verla en su teléfono.</p>` : ''}
-      ${nueva ? '<p class="tenue chica">Le llegará un aviso y tendrá que tocar «Estoy enterada». Aquí verás cuándo lo haga.</p>' : ''}
+      ${antes ? `<p class="tenue">Se le quitará a ${esc(antes)}: la verá en gris («${nueva ? 'Se reasignó' : 'Se te quitó'}») hasta que toque «Enterada», sin poder cambiarla.</p>` : ''}
+      ${nueva ? `<label class="check casilla-urgente"><input type="checkbox" data-urg ${u.urgente ? 'checked' : ''}> Es urgente</label>
+        <p class="tenue chica">Le llegará un aviso${u.fecha_promesa ? ` con la fecha de entrega (${esc(cuandoEntrega(u))})` : ''} y tendrá que tocar «Estoy enterada». Aquí verás cuándo lo haga.</p>` : ''}
       <div class="fila fin separa"><button type="button" class="boton" data-no>Cancelar</button><button type="button" class="boton primario" data-si>${nueva ? 'Sí, asignar' : 'Sí, quitar'}</button></div>`);
     m.addEventListener('close', () => { if (!hecho) sel.value = u.asignado_a || ''; }, { once: true });
     $('[data-no]', m).onclick = cerrarModal;
     $('[data-si]', m).onclick = async () => {
       hecho = true;
+      const urgente = nueva ? !!$('[data-urg]', m)?.checked : !!u.urgente;
       cerrarModal();
-      await guardar('unidades', { id, asignado_a: nueva });
+      await guardar('unidades', { id, asignado_a: nueva, ...(urgente !== !!u.urgente ? { urgente } : {}) });
       await reflejarLocal('unidades', { id, enterada_en: null }); // el servidor también la deja "sin confirmar"
       aviso(nueva ? `Asignada a ${nombrePersona(nueva)}. Le llegará el aviso.` : 'Pieza sin asignar.', 'ok');
       repintar();
@@ -428,6 +545,7 @@ function editarPieza(u, alTerminar) {
     <label>Tipo<select name="tipo">${tipos.map((t) => `<option ${t === u.tipo ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
     ${campo('marca', 'Marca')}${campo('modelo', 'Modelo')}${campo('color', 'Color')}${campo('material', 'Material')}${campo('vin', 'No. de serie', 'class="mayus"')}
     ${admin ? fecha('fecha_ingreso', 'Recibida') : ''}${fecha('fecha_promesa', 'Entrega prometida')}${admin ? fecha('fecha_entrega', 'Entregada') : ''}
+    <label class="check casilla-urgente"><input type="checkbox" name="urgente" ${u.urgente ? 'checked' : ''}> Urgente <span class="tenue chica">(si la marcas, la artesana tiene que volver a confirmar)</span></label>
     <label class="ancho">Trabajo<textarea name="trabajo">${esc(u.trabajo || '')}</textarea></label>
     <label class="ancho">Cómo llegó<textarea name="notas">${esc(u.notas || '')}</textarea></label>
     <div class="fila fin ancho"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario">Guardar</button></div></form>`);
@@ -439,7 +557,8 @@ function editarPieza(u, alTerminar) {
     const c = cambiosDe(u, d);
     if (!Object.keys(c).length) return cerrarModal();
     await guardar('unidades', { id: u.id, ...c });
-    cerrarModal(); aviso('Datos guardados.', 'ok'); alTerminar?.();
+    if (c.urgente === true && u.asignado_a) await reflejarLocal('unidades', { id: u.id, enterada_en: null }); // el servidor pide que la vuelva a confirmar
+    cerrarModal(); aviso(c.urgente === true && u.asignado_a ? 'Marcada urgente. A la artesana le llega el aviso.' : 'Datos guardados.', 'ok'); alTerminar?.();
   });
 }
 
@@ -505,7 +624,7 @@ function vistaBunker() {
   const bunker = estatusOrdenados().find((e) => e.tipo === 'bunker');
   const lista = estatusOrdenados().find((e) => e.tipo === 'lista' && e.activo !== false);
   const recoge = !artesana && !!lista;
-  const piezas = vivos('unidades').filter(enBunker).map((u) => ({ u, desde: fechaBunker(u) }))
+  const piezas = vivos('unidades').filter(esMiaArtesana).filter(enBunker).map((u) => ({ u, desde: fechaBunker(u) }))
     .sort((a, b) => String(a.desde || '').localeCompare(String(b.desde || '')));
   const grupos = new Map();
   for (const p of piezas) { const k = p.u.asignado_a || ''; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); }
@@ -571,7 +690,7 @@ function vistaPiezas() {
     const q = $('#u-buscar').value.trim().toLowerCase();
     const a = $('#u-artesana')?.value || '';
     const est = $('#u-estado').value;
-    const l = vivos('unidades')
+    const l = vivos('unidades').filter(esMiaArtesana)
       .filter((u) => est === 'todas' || (est === 'archivadas' ? u.archivada : !u.archivada && (est === 'proceso' ? enTaller(u) : estatusDe(u)?.tipo === 'entregada')))
       .filter((u) => !a || (a === '-' ? !u.asignado_a : u.asignado_a === a))
       .filter((u) => coincide(u, q))

@@ -9,8 +9,26 @@ async function guardarConfig(clave, valor) {
   return true;
 }
 
-// Logotipo y nombre en la barra de arriba.
+// Color de la marca (barra de arriba y botones principales). Lo elige la dueña; empieza en guindo.
+const COLOR_MARCA = '#7a1f2b';
+const COLORES_MARCA = [['Guindo', '#7a1f2b'], ['Negro', '#151515'], ['Olivo', '#4f5d3f'], ['Camel', '#7d5a2c'], ['Azul marino', '#1f2f4f'], ['Café', '#4a3426']];
+// Luminancia: el texto va en blanco, así que el color debe ser oscuro (contraste 4.5 o más).
+function colorLegible(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return false;
+  const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5;
+}
+function ponerColor(c) {
+  const color = colorLegible(c) ? c : COLOR_MARCA;
+  document.documentElement.style.setProperty('--marca', color);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+  try { localStorage.setItem('color-marca', color); } catch { /* sin espacio */ }
+}
+try { ponerColor(localStorage.getItem('color-marca')); } catch { /* sin localStorage */ } // al abrir, antes de leer los datos
+
+// Logotipo, nombre y color en la barra de arriba.
 function aplicarLogo() {
+  ponerColor(cfg('color_marca'));
   const marca = document.querySelector('.barra .marca');
   if (!marca) return;
   const img = marca.querySelector('img');
@@ -63,6 +81,10 @@ function vistaConfig() {
           <div class="fila"><label class="boton primario">Elegir imagen<input type="file" id="i-logo" accept="image/png,image/jpeg,image/webp" hidden></label>
           ${logo ? '<button class="boton peligro" id="b-sin-logo">Quitar</button>' : ''}</div></div>
       </div></section>
+    <section class="panel"><h2>Color de la app</h2>
+      <p class="tenue chica">El de la barra de arriba y los botones principales, en todos los teléfonos. Puede ser el de tu logotipo.</p>
+      <div class="fila colores-marca">${COLORES_MARCA.map(([n, c]) => `<button type="button" class="muestra-color${(cfg('color_marca') || COLOR_MARCA).toLowerCase() === c ? ' elegido' : ''}" data-color="${c}" style="--m:${c}"><span></span>${n}</button>`).join('')}
+        <label class="muestra-color otro">Otro<input type="color" id="i-color" value="${esc(cfg('color_marca') || COLOR_MARCA)}"></label></div></section>
     <section class="panel" hidden><div class="entre"><h2>Agencias</h2><button class="boton chico" id="b-agencia">+ Agregar agencia</button></div>
       <div class="tabla-caja"><table><thead><tr><th>Agencia</th><th>RFC</th><th>Folio</th><th>Crédito</th><th></th></tr></thead><tbody id="t-agencias">
       ${agencias.map((a) => `<tr class="clic" data-ag="${a.id}"><td><strong>${esc(a.nombre)}</strong>${a.activa === false ? ' <span class="pastilla no">inactiva</span>' : ''}${pendiente(a)}</td>
@@ -96,6 +118,13 @@ function vistaConfig() {
       aplicarLogo(); aviso('Logotipo actualizado.', 'ok'); vistaConfig();
     } catch (e) { aviso(e.message, 'roja'); }
   });
+  const elegirColor = async (c) => {
+    if (!colorLegible(c)) { aviso('Ese color es muy claro: el texto blanco no se leería. Escoge uno más oscuro.', 'roja'); return vistaConfig(); }
+    await guardarConfig('color_marca', c.toLowerCase());
+    aplicarLogo(); aviso('Color guardado. Los demás teléfonos lo verán al sincronizar.', 'ok'); vistaConfig();
+  };
+  $('.colores-marca').addEventListener('click', (e) => { const b = e.target.closest('[data-color]'); if (b) elegirColor(b.dataset.color); });
+  $('#i-color').addEventListener('change', (e) => elegirColor(e.target.value));
   $('#b-sin-logo')?.addEventListener('click', async () => {
     if (!confirm('¿Quitar el logotipo?')) return;
     await guardarConfig('logo', ''); aplicarLogo(); vistaConfig();
