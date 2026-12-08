@@ -62,7 +62,7 @@ function vistaConfig() {
   const logo = cfg('logo');
   const agencias = vivos('agencias').sort((a, b) => a.nombre.localeCompare(b.nombre));
   const estatus = estatusOrdenados();
-  const TIPOS_EST = { inicio: 'Ingreso', proceso: 'En proceso', bunker: 'Bunker (terminada por la artesana)', lista: 'Lista para entregar', entregada: 'Entregada' };
+  const TIPOS_EST = { inicio: 'Ingreso', proceso: 'En proceso', bunker: 'Terminada por la artesana', lista: 'Lista para entregar', entregada: 'Entregada' };
   app.innerHTML = `<h1>Configuración</h1>
     <section class="panel separa"><h2>Datos del negocio</h2>
       <form id="f-taller" class="rejilla">
@@ -175,7 +175,7 @@ function editarAgencia(a) {
 }
 
 function editarEstatus(e) {
-  const tipos = [['inicio', 'Ingreso (primer estatus)'], ['proceso', 'En proceso'], ['bunker', 'Bunker: la artesana la terminó (lo más lejos que llega ella)'], ['lista', 'Lista para entregar (la oficina la recogió del Bunker)'], ['entregada', 'Entregada (sale del tablero)']];
+  const tipos = [['inicio', 'Ingreso (primer estatus)'], ['proceso', 'En proceso'], ['bunker', 'Terminada: la artesana la acabó (lo más lejos que llega ella)'], ['lista', 'Lista para entregar (la oficina recogió la terminada)'], ['entregada', 'Entregada (sale del tablero)']];
   const m = abrirModal(`<h2>${e ? 'Editar estatus' : 'Nuevo estatus'}</h2><form id="f-est" class="rejilla">
     <label class="ancho">Nombre<input name="nombre" value="${esc(e?.nombre || '')}" required></label>
     <label>Color<input type="color" name="color" value="${esc(e?.color || '#a99d8b')}"></label>

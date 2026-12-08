@@ -105,14 +105,14 @@ async function cargarImg(img) {
 function activarFotos(el) { $$('img[data-foto]', el).forEach((i) => (observador ? observador.observe(i) : cargarImg(i))); }
 
 // ---------- avance (cambio de estatus) ----------
-// Qué estatus puede poner cada quien (el servidor revisa lo mismo). La artesana llega hasta el Bunker;
-// "Lista para entregar" (recogerla del Bunker) y "Entregada" son de la oficina.
+// Qué estatus puede poner cada quien (el servidor revisa lo mismo). La artesana llega hasta «terminada» (tipo 'bunker');
+// "Lista para entregar" (recoger la terminada) y "Entregada" son de la oficina.
 const TIPOS_POR_ROL = { lector: ['inicio', 'lista', 'entregada'], editor: ['inicio', 'proceso', 'bunker'] };
-const yaSalioDelBunker = (u) => ['lista', 'entregada'].includes(estatusDe(u)?.tipo);
+const yaLaRecogieron = (u) => ['lista', 'entregada'].includes(estatusDe(u)?.tipo);
 function estatusPermitido(e, u) {
   const tipos = TIPOS_POR_ROL[yo?.rol];
   if (!tipos) return true;
-  if (yo.rol === 'editor' && yaSalioDelBunker(u)) return false;
+  if (yo.rol === 'editor' && yaLaRecogieron(u)) return false;
   return tipos.includes(e.tipo);
 }
 async function registrarAvance(u, estatusId, fecha, comentario) {
@@ -130,8 +130,8 @@ function moverEstatus(u, alTerminar) {
   const porDefecto = yo.rol !== 'lector' && sigue && estatusPermitido(sigue, u) ? sigue.id : null;
   const opciones = opcionesEstatus(porDefecto, (e) => estatusPermitido(e, u));
   const nota = yo.rol !== 'editor' ? ''
-    : yaSalioDelBunker(u) ? '<p class="alerta separa">Esta pieza ya la recogieron de tu Bunker: solo puedes agregar una nota.</p>'
-    : '<p class="tenue chica">Cuando la termines, ponla en el estatus del <b>Bunker</b>. «Lista para entregar» y «Entregada» los pone la oficina.</p>';
+    : yaLaRecogieron(u) ? '<p class="alerta separa">La oficina ya recogió esta pieza terminada: solo puedes agregar una nota.</p>'
+    : '<p class="tenue chica">Cuando la termines, ponle el estatus de <b>terminada</b> (control de calidad). «Lista para entregar» y «Entregada» los pone la oficina.</p>';
   const m = abrirModal(`<h2>Cambiar estatus o agregar nota</h2>
     <p class="tenue"><span class="mono">${esc(u.folio || '')}</span> · ${vehiculo(u)} · ahora: ${etiquetaEstatus(estatusDe(u))}</p>${nota}
     <form id="f-mover" class="rejilla">

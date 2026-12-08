@@ -37,7 +37,7 @@ const numOnull = (v) => (v === '' || v == null ? null : Number(String(v).replace
 
 // ---------- fecha de entrega ----------
 // Urgencia: 'roja' si faltan 2 días o menos (o ya se pasó), 'amarilla' si la oficina la marcó urgente y va en tiempo.
-// Ya terminada (Bunker, lista o entregada) deja de ser urgente para la artesana.
+// Ya terminada (por la artesana, lista o entregada) deja de ser urgente para la artesana.
 const DIAS_SEM = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 function urgenciaDe(u) {
   if (u.fecha_entrega || ['bunker', 'lista', 'entregada'].includes(estatusDe(u)?.tipo)) return '';
@@ -58,7 +58,7 @@ function pildoraEntrega(u) {
   const tipo = estatusDe(u)?.tipo;
   const t = u.fecha_promesa ? `title="Entrega prometida ${fFecha(u.fecha_promesa)}"` : '';
   if (tipo === 'lista') return u.fecha_promesa ? `<span class="dias dias-verde" ${t}>Lista</span>` : '';
-  if (tipo === 'bunker') return u.fecha_promesa ? `<span class="dias dias-verde" ${t}>En Bunker</span>` : '';
+  if (tipo === 'bunker') return u.fecha_promesa ? `<span class="dias dias-verde" ${t}>Terminada</span>` : '';
   const urg = u.urgente ? 'Urgente · ' : '';
   if (!u.fecha_promesa) return u.urgente ? '<span class="dias dias-amarillo">Urgente</span>' : '';
   const faltan = dias(hoyISO(), u.fecha_promesa);
@@ -407,13 +407,20 @@ function despuesDeRecibir(id, reducidas) {
 // ================= FICHA DE LA PIEZA =================
 // Un renglón del historial: qué pasó, fecha del avance, quién lo registró y a qué hora (la hora la pone el servidor).
 const horaRegistro = (iso) => (iso ? new Date(iso).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const tituloHistorial = (h) => (!h.estatus_id && h.estatus_nombre === 'Enterada' ? '✓ Enterada'
+  : !h.estatus_id && h.estatus_nombre === 'Retirada' ? '✓ Supo que ya no es suya'
+  : !h.estatus_id && h.estatus_nombre === 'Urgencia' ? '⚠ Urgencia'
+  : D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota');
+const quienHistorial = (h) => (!h.creado_por ? '' : h.creado_por === yo.id ? 'tú' : yo.rol === 'editor' ? '' : nombrePersona(h.creado_por));
+// El cambio más reciente de la pieza (estatus, nota, asignación, corrección…), para la lista de Piezas.
+function ultimoCambio(u) {
+  return vivos('historial').filter((h) => h.unidad_id === u.id)
+    .sort((a, b) => String(b.creado_en || '9').localeCompare(String(a.creado_en || '9')) || String(b.fecha).localeCompare(String(a.fecha)))[0] || null;
+}
 function renglonHistorial(h) {
-  const titulo = !h.estatus_id && h.estatus_nombre === 'Enterada' ? '✓ Enterada'
-    : !h.estatus_id && h.estatus_nombre === 'Retirada' ? '✓ Supo que ya no es suya'
-    : !h.estatus_id && h.estatus_nombre === 'Urgencia' ? '⚠ Urgencia'
-    : D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota';
+  const titulo = tituloHistorial(h);
   const sistema = !h.estatus_id && ['Asignación', 'Corrección de datos'].includes(h.estatus_nombre);
-  const quien = !h.creado_por ? '' : h.creado_por === yo.id ? 'tú' : yo.rol === 'editor' ? '' : nombrePersona(h.creado_por);
+  const quien = quienHistorial(h);
   return `<li${sistema ? ' class="tenue"' : ''}><div><strong>${esc(titulo)}</strong> <span class="tenue">${fFecha(h.fecha)}${quien ? ' · ' + esc(quien) : ''}</span>${pendiente(h)}</div>
     ${h.comentario ? `<div>${esc(h.comentario)}</div>` : ''}
     ${h.creado_en && !h._pendiente ? `<div class="tenue chica">Registrado ${esc(horaRegistro(h.creado_en))}</div>` : ''}</li>`;
@@ -611,53 +618,61 @@ function liquidar(u, alTerminar) {
   });
 }
 
-// ================= BUNKER =================
-// Inventario de piezas terminadas que cada artesana guarda en su Bunker. La oficina las "recoge" (pasan a Lista para entregar).
-const enBunker = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo === 'bunker';
-function fechaBunker(u) {
+// ================= TERMINADAS =================
+// Piezas que las artesanas ya acabaron (estatus de tipo 'bunker': «Control de calidad (terminada)»; el nombre interno
+// 'bunker' se quedó así). La oficina las "recoge" (pasan a Lista para entregar) y luego se entregan al cliente.
+const enTerminadas = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo === 'bunker';
+const enListas = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo === 'lista';
+function fechaTerminada(u) {
   const h = vivos('historial').filter((x) => x.unidad_id === u.id && D.estatus.get(x.estatus_id)?.tipo === 'bunker')
     .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(b.creado_en).localeCompare(String(a.creado_en)))[0];
   return h?.fecha || u.fecha_terminacion || null;
 }
-function vistaBunker() {
+function vistaTerminadas() {
   const artesana = yo.rol === 'editor';
-  const bunker = estatusOrdenados().find((e) => e.tipo === 'bunker');
+  const terminada = estatusOrdenados().find((e) => e.tipo === 'bunker');
   const lista = estatusOrdenados().find((e) => e.tipo === 'lista' && e.activo !== false);
   const recoge = !artesana && !!lista;
-  const piezas = vivos('unidades').filter(esMiaArtesana).filter(enBunker).map((u) => ({ u, desde: fechaBunker(u) }))
+  const hace = (f) => { const n = f ? dias(f, hoyISO()) : null; return n == null ? '' : n === 0 ? 'hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`; };
+  const piezas = vivos('unidades').filter(esMiaArtesana).filter(enTerminadas).map((u) => ({ u, desde: fechaTerminada(u) }))
     .sort((a, b) => String(a.desde || '').localeCompare(String(b.desde || '')));
+  const listas = vivos('unidades').filter(esMiaArtesana).filter(enListas)
+    .sort((a, b) => String(a.fecha_promesa || '9').localeCompare(String(b.fecha_promesa || '9')));
   const grupos = new Map();
   for (const p of piezas) { const k = p.u.asignado_a || ''; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); }
   const nombre = (k) => (k ? nombrePersona(k) || 'Artesana' : 'Sin artesana');
   const orden = [...grupos.keys()].sort((a, b) => nombre(a).localeCompare(nombre(b)));
-  const fila = ({ u, desde }) => {
-    const n = desde ? dias(desde, hoyISO()) : null;
-    return `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '—')}</td><td>${vehiculo(u)}</td><td>${esc((u.trabajo || '').slice(0, 60))}</td>
-      <td>${desde ? fFecha(desde) : ''} <span class="tenue chica">${n == null ? '' : n === 0 ? 'hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`}</span></td>
+  const fila = ({ u, desde }) => `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '—')}</td><td>${vehiculo(u)}</td><td>${esc((u.trabajo || '').slice(0, 60))}</td>
+      <td>${desde ? fFecha(desde) : ''} <span class="tenue chica">${hace(desde)}</span></td><td>${fFecha(u.fecha_promesa)} ${u.urgente ? '<span class="dias dias-amarillo">Urgente</span>' : ''}</td>
       ${recoge ? `<td class="derecha"><button class="boton chico primario" data-recoger="${u.id}">Recoger</button></td>` : ''}</tr>`;
-  };
-  app.innerHTML = `<div id="bunker"><div class="entre"><h1>${artesana ? 'Mi Bunker' : 'Bunker'} <span class="tenue">(${piezas.length})</span></h1></div>
+  const filaLista = (u) => `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '—')}</td><td>${vehiculo(u)}</td>
+      ${artesana ? '' : `<td>${esc(nombrePersona(u.asignado_a))}</td>`}<td>${fFecha(fechaTerminada(u))}</td><td>${fFecha(u.fecha_promesa)}</td></tr>`;
+  app.innerHTML = `<div id="terminadas"><div class="entre"><h1>${artesana ? 'Mis terminadas' : 'Piezas terminadas'} <span class="tenue">(${piezas.length})</span></h1></div>
     <p class="tenue">${artesana
-      ? `Tus piezas terminadas. Cuando termines una, ponle el estatus <b>${esc(bunker?.nombre || 'del Bunker')}</b> y aparece aquí. La oficina la recoge cuando va a entregarse.`
-      : `Piezas que las artesanas ya terminaron y guardan en su Bunker. ${recoge ? `Al <b>recogerla</b> pasa a «${esc(lista.nombre)}».` : ''}`}</p>
-    ${!bunker ? '<div class="alerta">No hay un estatus de tipo Bunker. ' + (yo.rol === 'admin' ? 'Créalo en Configuración → Estatus.' : 'Pídele a la dueña que lo cree.') + '</div>' : ''}
-    ${!piezas.length ? `<div class="panel vacio separa">${artesana ? 'Tu Bunker está vacío por ahora.' : 'No hay piezas en el Bunker.'}</div>` : orden.map((k) => `
+      ? `Las piezas que ya acabaste. Cuando termines una, ponle el estatus <b>${esc(terminada?.nombre || 'de terminada')}</b> y aparece aquí. La oficina la recoge cuando va a entregarse.`
+      : `Piezas que las artesanas ya acabaron, listas para revisarse. ${recoge ? `Al <b>recogerla</b> pasa a «${esc(lista.nombre)}».` : ''}`}</p>
+    ${!terminada ? '<div class="alerta">No hay un estatus de tipo «Terminada por la artesana». ' + (yo.rol === 'admin' ? 'Créalo en Configuración → Estatus.' : 'Pídele a la dueña que lo cree.') + '</div>' : ''}
+    ${!piezas.length ? `<div class="panel vacio separa">${artesana ? 'Todavía no tienes piezas terminadas.' : 'No hay piezas terminadas por recoger.'}</div>` : orden.map((k) => `
       ${artesana ? '' : `<h2 class="separa">${esc(nombre(k))} <span class="tenue">· ${grupos.get(k).length}</span></h2>`}
-      <div class="tabla-caja"><table><thead><tr><th>Folio</th><th>Pieza</th><th>Trabajo</th><th>En el Bunker desde</th>${recoge ? '<th></th>' : ''}</tr></thead>
-      <tbody>${grupos.get(k).map(fila).join('')}</tbody></table></div>`).join('')}</div>`;
-  $('#bunker').addEventListener('click', (e) => {
+      <div class="tabla-caja"><table><thead><tr><th>Folio</th><th>Pieza</th><th>Trabajo</th><th>Terminada</th><th>Entrega</th>${recoge ? '<th></th>' : ''}</tr></thead>
+      <tbody>${grupos.get(k).map(fila).join('')}</tbody></table></div>`).join('')}
+    ${listas.length ? `<h2 class="separa">${esc(lista?.nombre || 'Listas para entregar')} <span class="tenue">· ${listas.length}</span></h2>
+      <p class="tenue chica">Ya las recogió la oficina; esperan a que el cliente pase por ellas.</p>
+      <div class="tabla-caja"><table><thead><tr><th>Folio</th><th>Pieza</th>${artesana ? '' : '<th>Artesana</th>'}<th>Terminada</th><th>Entrega</th></tr></thead>
+      <tbody>${listas.map(filaLista).join('')}</tbody></table></div>` : ''}</div>`;
+  $('#terminadas').addEventListener('click', (e) => {
     const b = e.target.closest('[data-recoger]');
-    if (b) { e.stopPropagation(); return recogerDelBunker(D.unidades.get(b.dataset.recoger), lista); }
+    if (b) { e.stopPropagation(); return recogerTerminada(D.unidades.get(b.dataset.recoger), lista); }
     const tr = e.target.closest('tr[data-id]');
     if (tr) location.hash = `#/pieza/${tr.dataset.id}`;
   });
-  return vistaBunker;
+  return vistaTerminadas;
 }
-function recogerDelBunker(u, lista) {
+function recogerTerminada(u, lista) {
   if (!u || !lista) return;
-  const m = abrirModal(`<h2>Recoger del Bunker</h2>
+  const m = abrirModal(`<h2>Recoger pieza terminada</h2>
     <p><b class="mono">${esc(u.folio || 'Sin folio')}</b> · ${vehiculo(u)}${u.asignado_a ? ` · de <b>${esc(nombrePersona(u.asignado_a))}</b>` : ''}</p>
-    <p>Pasa a ${etiquetaEstatus(lista)} y sale del Bunker de la artesana. Queda anotado en el historial.</p>
+    <p>Pasa a ${etiquetaEstatus(lista)}. Queda anotado en el historial.</p>
     <label class="separa">Nota (opcional)<input id="r-nota" placeholder="Ej. Revisada, sin detalles"></label>
     <div class="fila fin separa"><button type="button" class="boton" data-cancelar>Cancelar</button><button type="button" class="boton primario" id="r-si">Sí, recoger</button></div>`);
   $('[data-cancelar]', m).onclick = cerrarModal;
@@ -665,15 +680,24 @@ function recogerDelBunker(u, lista) {
     $('#r-si', m).disabled = true;
     try {
       const nota = $('#r-nota', m).value.trim();
-      await registrarAvance(u, lista.id, hoyISO(), 'Recogida del Bunker' + (nota ? ': ' + nota : ''));
+      await registrarAvance(u, lista.id, hoyISO(), 'Recogida (terminada)' + (nota ? ': ' + nota : ''));
       cerrarModal();
       aviso(navigator.onLine ? 'Recogida: ya está lista para entregar.' : 'Guardado en el teléfono. Se sube cuando haya internet.', 'ok');
-      vistaBunker();
+      vistaTerminadas();
     } catch (e) { aviso(e.message, 'roja'); $('#r-si', m).disabled = false; }
   };
 }
 
 // ================= LISTA DE PIEZAS =================
+// "Por terminar": recibidas que la artesana todavía no acaba (las terminadas tienen su propio apartado).
+const porTerminar = (u) => enTaller(u) && !['bunker', 'lista'].includes(estatusDe(u)?.tipo);
+function celdaCambio(u) {
+  const h = ultimoCambio(u);
+  if (!h) return '<span class="tenue">—</span>';
+  const quien = quienHistorial(h);
+  return `<div class="cambio"><b>${esc(tituloHistorial(h))}</b> <span class="tenue chica">${fFecha(h.fecha)}${quien ? ' · ' + esc(quien) : ''}</span>
+    ${h.comentario ? `<div class="tenue chica">${esc(String(h.comentario).slice(0, 70))}</div>` : ''}</div>`;
+}
 function vistaPiezas() {
   const p = new URLSearchParams(location.hash.split('?')[1] || '');
   const artesana = yo.rol === 'editor';
@@ -683,24 +707,24 @@ function vistaPiezas() {
     <div class="barra-filtros">
       <input type="search" id="u-buscar" placeholder="Buscar folio, marca, trabajo${artesana ? '' : ', cliente, teléfono'}…" value="${esc(p.get('q') || '')}">
       ${artesana ? '' : `<select id="u-artesana"><option value="">Todas las artesanas</option><option value="-">Sin asignar</option>${opcionesArtesanas().replace('<option value="">— Sin asignar —</option>', '')}</select>`}
-      <select id="u-estado"><option value="proceso">En proceso</option><option value="entregadas">Entregadas</option><option value="archivadas">Archivadas</option><option value="todas">Todas</option></select>
+      <select id="u-estado"><option value="proceso">Por terminar</option><option value="terminadas">Terminadas (sin entregar)</option><option value="entregadas">Entregadas</option><option value="archivadas">Archivadas</option><option value="todas">Todas</option></select>
     </div><p class="conteo" id="u-conteo"></p><div class="tabla-caja"><table><thead><tr>
-      <th>Folio</th><th>Pieza</th>${cliente ? '<th>Cliente</th>' : ''}<th>Trabajo</th>${artesana ? '' : '<th>Artesana</th>'}<th>Recibida</th><th>Entrega</th><th>Estatus</th>${dinero ? '<th>Cobro</th>' : ''}</tr></thead><tbody id="u-filas"></tbody></table></div>`;
+      <th>Folio</th><th>Pieza</th>${cliente ? '<th>Cliente</th>' : ''}<th>Trabajo</th>${artesana ? '' : '<th>Artesana</th>'}<th>Recibida</th><th>Entrega</th><th>Estatus</th><th>Último cambio</th>${dinero ? '<th>Cobro</th>' : ''}</tr></thead><tbody id="u-filas"></tbody></table></div>`;
   const pintar = () => {
     const q = $('#u-buscar').value.trim().toLowerCase();
     const a = $('#u-artesana')?.value || '';
     const est = $('#u-estado').value;
     const l = vivos('unidades').filter(esMiaArtesana)
-      .filter((u) => est === 'todas' || (est === 'archivadas' ? u.archivada : !u.archivada && (est === 'proceso' ? enTaller(u) : estatusDe(u)?.tipo === 'entregada')))
+      .filter((u) => est === 'todas' || (est === 'archivadas' ? u.archivada : !u.archivada && (est === 'proceso' ? porTerminar(u) : est === 'terminadas' ? enTerminadas(u) || enListas(u) : estatusDe(u)?.tipo === 'entregada')))
       .filter((u) => !a || (a === '-' ? !u.asignado_a : u.asignado_a === a))
       .filter((u) => coincide(u, q))
       .sort((x, y) => String(y.fecha_ingreso || '').localeCompare(String(x.fecha_ingreso || '')) || String(y.folio || '').localeCompare(String(x.folio || '')));
     $('#u-conteo').textContent = `${l.length} pieza${l.length === 1 ? '' : 's'}${l.length > 300 ? ' (se muestran 300; usa la búsqueda)' : ''}`;
-    const cols = 6 + (dinero ? 1 : 0) + (cliente ? 1 : 0) + (artesana ? 0 : 1);
+    const cols = 7 + (dinero ? 1 : 0) + (cliente ? 1 : 0) + (artesana ? 0 : 1);
     $('#u-filas').innerHTML = l.slice(0, 300).map((u) => `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '—')}</td><td>${vehiculo(u)}</td>
       ${cliente ? `<td>${esc(D.cobros.get(u.id)?.cliente || '')}</td>` : ''}<td>${esc((u.trabajo || '').slice(0, 60))}</td>
-      ${artesana ? '' : `<td>${esc(nombrePersona(u.asignado_a))}</td>`}<td>${fFecha(u.fecha_ingreso)}</td><td>${fFecha(u.fecha_entrega || u.fecha_promesa)} ${pildoraEntrega(u)}</td>
-      <td>${etiquetaEstatus(estatusDe(u))}</td>${dinero ? `<td>${estadoCobro(D.cobros.get(u.id))}</td>` : ''}</tr>`).join('')
+      ${artesana ? '' : `<td>${u.asignado_a ? esc(nombrePersona(u.asignado_a)) : '<span class="tenue">Sin asignar</span>'}${u.asignado_antes && u.asignado_antes !== u.asignado_a ? `<div class="tenue chica">antes: ${esc(nombrePersona(u.asignado_antes))}</div>` : ''}</td>`}<td>${fFecha(u.fecha_ingreso)}</td><td>${fFecha(u.fecha_entrega || u.fecha_promesa)} ${pildoraEntrega(u)}</td>
+      <td>${etiquetaEstatus(estatusDe(u))}</td><td>${celdaCambio(u)}</td>${dinero ? `<td>${estadoCobro(D.cobros.get(u.id))}</td>` : ''}</tr>`).join('')
       || `<tr><td colspan="${cols}" class="tenue">Sin resultados.</td></tr>`;
   };
   $('#u-filas').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) location.hash = `#/pieza/${tr.dataset.id}`; });
