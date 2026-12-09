@@ -2,10 +2,13 @@
 // Aquí solo viven la dirección del proyecto y la llave pública ("publishable"); la llave de servicio y el
 // token de Google están únicamente en las funciones del servidor.
 'use strict';
+// Blindaje: la app no se deja mostrar dentro de otra página (un sitio falso que la "enmarque" para engañar).
+if (window.top !== window.self) { try { window.top.location.replace(location.href); } catch { document.documentElement.textContent = ''; } }
 const { url: SB, llave: LLAVE } = window.TALLER_NUBE || {};
 const app = document.getElementById('app');
 const CLAVE_SESION = APP_ID + '-sesion';
 const CLAVE_PERFIL = APP_ID + '-perfil'; // para abrir sin internet
+const CLAVE_ACTIVIDAD = APP_ID + '-actividad'; // última vez que se usó la app (cierre automático)
 
 // ---------- utilidades ----------
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -53,6 +56,12 @@ function traducirAuth(codigo, msg) {
     same_password: 'La nueva contraseña debe ser distinta a la anterior.',
     over_email_send_rate_limit: 'Se mandaron muchos correos. Espera unos minutos.',
     email_not_confirmed: 'Abre primero el enlace que llegó a tu correo.',
+    mfa_verification_failed: 'Código incorrecto. Escribe el que aparece ahora en tu app de códigos.',
+    mfa_challenge_expired: 'El código venció. Escribe el que aparece ahora.',
+    insufficient_aal: 'Primero escribe tu código de verificación.',
+    mfa_totp_enroll_not_enabled: 'La verificación en dos pasos no está encendida en Supabase (Authentication → Multi-Factor → TOTP).',
+    mfa_totp_verify_not_enabled: 'La verificación en dos pasos no está encendida en Supabase (Authentication → Multi-Factor → TOTP).',
+    too_many_enrolled_mfa_factors: 'Hay demasiados intentos de activación. Pide a la dueña que quite tu verificación y vuelve a empezar.',
   };
   return t[codigo] || msg || 'No se pudo completar. Revisa tu conexión.';
 }
@@ -78,6 +87,9 @@ async function token() {
   return sesion.access_token;
 }
 async function sesionTerminada(mensaje) {
+  // También se avisa al servidor (si hay internet) para que esa sesión ya no sirva en ningún lado.
+  if (sesion?.access_token) fetch(`${SB}/auth/v1/logout`, { method: 'POST', headers: { apikey: LLAVE, Authorization: `Bearer ${sesion.access_token}` } }).catch(() => {});
+  localStorage.removeItem(CLAVE_ACTIVIDAD);
   guardarSesion(null);
   localStorage.removeItem(CLAVE_PERFIL);
   yo = null;
@@ -97,6 +109,114 @@ async function funcion(nombre, cuerpo) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
   return d;
+}
+
+// ---------- verificación en dos pasos (código de 6 números de una app como Google Authenticator) ----------
+// La oficina (dueña, recepción, supervisora) la necesita: sin ella el servidor no le entrega datos (mi_rol()).
+// La artesana no ve datos del cliente: para ella es opcional (si la activó, también se le pide).
+const ROLES_DOS_PASOS = ['admin', 'lector', 'supervisora'];
+function nivelSesion() {
+  try {
+    const b64 = sesion.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))).aal || '';
+  } catch { return ''; }
+}
+// true: puede seguir. false: ya se pintó la pantalla que falta (código, activar o sin internet).
+async function dosPasosListo(rol, alTerminar) {
+  if (nivelSesion() === 'aal2') return true;
+  const obligatoria = !!rol && ROLES_DOS_PASOS.includes(rol);
+  let usuario;
+  try { usuario = await authHttp('GET', '/user', null, await token()); } catch (e) {
+    if (e.sesionTerminada || e.status === 401 || e.status === 403) throw e;
+    if (!obligatoria) return true; // sin internet: la artesana sigue con lo de su teléfono
+    pintarBarra(null);
+    app.innerHTML = '<p class="alerta roja">Sin conexión. Para entrar necesitas internet y tu código de verificación.</p><button class="boton separa" data-recargar>Reintentar</button>';
+    return false;
+  }
+  const factor = (usuario.factors || []).find((f) => f.status === 'verified' && f.factor_type === 'totp');
+  if (factor) { pantallaCodigo(factor, alTerminar); return false; }
+  if (obligatoria) { pantallaActivarDosPasos(usuario, alTerminar); return false; }
+  return true;
+}
+async function verificarCodigo(factorId, codigo) {
+  const reto = await authHttp('POST', `/factors/${factorId}/challenge`, {}, await token());
+  const d = await authHttp('POST', `/factors/${factorId}/verify`, { challenge_id: reto.id, code: codigo }, await token());
+  guardarSesion(d);
+}
+// Supabase manda el QR como "data:image/svg+xml;utf-8,<svg…>" sin codificar: un "#" dentro lo rompe en algunos navegadores.
+function urlQr(qr) {
+  const m = /^data:image\/svg\+xml;([^,]*),(<.*)$/s.exec(qr || '');
+  if (!m || /base64/.test(m[1])) return qr || ''; // ya viene codificado
+  m[1] = m[2];
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(m[1]);
+}
+function campoCodigo() {
+  return '<label>Código de 6 números <input name="codigo" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required class="codigo-6"></label>';
+}
+function pantallaCodigo(factor, alTerminar) {
+  pintarBarra(null);
+  app.innerHTML = `
+    <section class="panel acceso">
+      <h1>Código de verificación</h1>
+      <p class="tenue">Abre tu app de códigos (Google Authenticator o Microsoft Authenticator) y escribe el código de 6 números de esta app. Cambia cada 30 segundos.</p>
+      <form id="f-codigo" class="pila">${campoCodigo()}<button class="boton primario grande">Entrar</button></form>
+      <p class="tenue chica separa">¿Perdiste o cambiaste de teléfono? Pide a la dueña que quite tu verificación en Administración → Usuarios; al entrar la activas otra vez.</p>
+      <button class="boton chico enlace" data-salir>Entrar con otra cuenta</button>
+    </section>`;
+  const f = app.querySelector('#f-codigo');
+  f.codigo.focus();
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const b = f.querySelector('button'); b.disabled = true;
+    try { await verificarCodigo(factor.id, f.codigo.value.trim()); alTerminar(); } catch (e) {
+      aviso(e.status === 422 || e.status === 400 ? 'Código incorrecto o vencido. Escribe el que aparece ahora.' : e.message, 'roja');
+      b.disabled = false; f.codigo.select();
+    }
+  });
+}
+async function pantallaActivarDosPasos(usuario, alTerminar) {
+  pintarBarra(null);
+  app.innerHTML = `
+    <section class="panel acceso">
+      <h1>Protege tu cuenta</h1>
+      <p>Como ves datos de clientes, tu cuenta necesita <b>verificación en dos pasos</b>: además de la contraseña, al entrar escribes un código de 6 números que cambia cada 30 segundos. Si alguien roba tu contraseña, sin tu teléfono no puede entrar.</p>
+      <ol class="pasos-dos">
+        <li>Instala en tu teléfono <b>Google Authenticator</b> o <b>Microsoft Authenticator</b> (gratis).</li>
+        <li>Toca «Empezar» y agrega esta app en la de códigos.</li>
+        <li>Escribe aquí el código que te muestre.</li>
+      </ol>
+      <button class="boton primario grande" id="empezar">Empezar</button>
+      <div id="activar"></div>
+      <button class="boton chico enlace separa" data-salir>Entrar con otra cuenta</button>
+    </section>`;
+  app.querySelector('#empezar').addEventListener('click', async (ev) => {
+    ev.target.disabled = true;
+    try {
+      // Intentos anteriores que no se terminaron estorban: se borran.
+      for (const f of (usuario.factors || []).filter((x) => x.status !== 'verified')) await authHttp('DELETE', `/factors/${f.id}`, null, await token()).catch(() => {});
+      const nombre = (document.title || 'App') + ' · ' + new Date().toLocaleDateString('es-MX');
+      const d = await authHttp('POST', '/factors', { factor_type: 'totp', friendly_name: nombre, issuer: document.title || 'App' }, await token());
+      ev.target.hidden = true;
+      const caja = app.querySelector('#activar');
+      caja.innerHTML = `
+        <p class="separa"><b>Si estás en otro aparato</b> (computadora), escanea este código con la app de códigos:</p>
+        <img class="qr-dos" alt="Código QR para la app de códigos" src="${esc(urlQr(d.totp.qr_code))}">
+        <p><b>Si estás en este mismo teléfono:</b> <a class="boton chico" href="${esc(d.totp.uri)}">Abrir en la app de códigos</a></p>
+        <p class="tenue chica">¿No abre? En la app de códigos elige «Ingresar clave de configuración» y copia esta clave:<br>
+          <span class="mono clave-dos">${esc(d.totp.secret)}</span> <button type="button" class="boton chico" id="copiar">Copiar</button></p>
+        <form id="f-activar" class="pila separa">${campoCodigo()}<button class="boton primario grande">Activar y entrar</button></form>`;
+      caja.querySelector('#copiar').onclick = () => navigator.clipboard?.writeText(d.totp.secret).then(() => aviso('Clave copiada.', 'ok'));
+      const f = caja.querySelector('#f-activar');
+      f.addEventListener('submit', async (e2) => {
+        e2.preventDefault();
+        const b = f.querySelector('button'); b.disabled = true;
+        try { await verificarCodigo(d.id, f.codigo.value.trim()); aviso('Verificación en dos pasos activada.', 'ok'); alTerminar(); } catch (err) {
+          aviso(err.status === 422 || err.status === 400 ? 'Código incorrecto. Escribe el que aparece ahora en la app de códigos.' : err.message, 'roja');
+          b.disabled = false; f.codigo.select();
+        }
+      });
+    } catch (e) { aviso(e.message, 'roja'); ev.target.disabled = false; }
+  });
 }
 
 // ---------- llegada desde un correo (invitación o recuperar contraseña) ----------
@@ -315,15 +435,17 @@ async function pintarUsuarios() {
     </form>
     <p class="tenue chica">Le llega un correo para que cree su propia contraseña. ${Object.entries(ROL_AYUDA).map(([r, t]) => `<strong>${ROL_TXT[r]}:</strong> ${t}`).join(' ')}</p>
     <div class="tabla-caja separa"><table>
-      <thead><tr><th>Usuario</th><th>Permiso</th><th>Último acceso</th><th>Estado</th><th></th></tr></thead>
+      <thead><tr><th>Usuario</th><th>Permiso</th><th>Último acceso</th><th>Dos pasos</th><th>Estado</th><th></th></tr></thead>
       <tbody>${lista.map((u) => `
         <tr data-id="${esc(u.id)}">
           <td><strong>${esc(u.nombre || '')}</strong> <span class="${u.nombre ? 'tenue' : ''}">${esc(u.correo)}</span>${u.yo ? ' <span class="pastilla no">tú</span>' : ''}</td>
           <td><select class="rol" ${u.yo ? 'disabled' : ''} aria-label="Permiso de ${esc(u.correo)}">${opcionesRol(u.rol)}</select></td>
           <td>${u.ultimo_acceso ? fechaHora(u.ultimo_acceso) : '<span class="pastilla pend">No ha entrado</span>'}</td>
+          <td>${u.dos_pasos ? '<span class="pastilla si">Activa</span>' : ROLES_DOS_PASOS.includes(u.rol) ? '<span class="pastilla pend">La activa al entrar</span>' : '<span class="tenue chica">No la necesita</span>'}</td>
           <td>${u.activo ? '<span class="pastilla si">Activo</span>' : '<span class="pastilla venc">Desactivado</span>'}</td>
           <td class="derecha">${u.yo ? '' : `
             ${u.activo && !u.ultimo_acceso ? '<button class="boton chico reenviar">Reenviar correo</button>' : ''}
+            ${u.dos_pasos ? '<button class="boton chico quitar-dos">Quitar dos pasos</button>' : ''}
             <button class="boton chico ${u.activo ? 'peligro' : ''} activo">${u.activo ? 'Desactivar' : 'Activar'}</button>`}</td>
         </tr>`).join('')}</tbody>
     </table></div>`;
@@ -355,6 +477,14 @@ async function pintarUsuarios() {
         pintarUsuarios(); pintarBitacora();
       } catch (err) { aviso(err.message, 'roja'); }
     });
+    tr.querySelector('.quitar-dos')?.addEventListener('click', async () => {
+      if (!confirm(`¿Quitar la verificación en dos pasos de ${u.correo}? Úsalo si perdió o cambió de teléfono. Se cierran sus sesiones abiertas y, al volver a entrar, la activa con su teléfono nuevo.`)) return;
+      try {
+        await funcion('admin-usuarios', { accion: 'quitar_dos_pasos', id });
+        aviso(`Listo: ${u.correo} la activará de nuevo al entrar.`, 'ok');
+        pintarUsuarios(); pintarBitacora();
+      } catch (err) { aviso(err.message, 'roja'); }
+    });
     tr.querySelector('.reenviar')?.addEventListener('click', async () => {
       try {
         await funcion('admin-usuarios', { accion: 'reenviar', id });
@@ -365,10 +495,11 @@ async function pintarUsuarios() {
 }
 
 const NOMBRE_TABLA = { unidades: 'Unidad', historial: 'Avance', facturas: 'Facturación', fotos: 'Foto', perfiles: 'Usuario', piezas: 'Pieza', tickets: 'Compra', ordenes: 'Particular', agencias: 'Agencia', estatus: 'Estatus', config: 'Configuración', google: 'Google Drive' };
-const NOMBRE_ACCION = { INSERT: 'Alta', UPDATE: 'Cambio', DELETE: 'Eliminado', BORRADO: 'Borrado', AUTORIZAR: 'Autorización' };
+const NOMBRE_ACCION = { INSERT: 'Alta', UPDATE: 'Cambio', DELETE: 'Eliminado', BORRADO: 'Borrado', AUTORIZAR: 'Autorización', DOS_PASOS: 'Quitó dos pasos' };
 const IGNORAR = new Set(['version', 'actualizado_en', 'actualizado_por', 'creado_en', 'creado_por']);
 function cambios(a) {
   if (a.accion === 'AUTORIZAR') return `Cuenta: ${esc(a.despues?.cuenta_google || '—')}`;
+  if (a.accion === 'DOS_PASOS') return `De: ${esc(a.despues?.de || '—')}`;
   if (!a.antes || !a.despues) {
     const f = a.despues || a.antes || {};
     return esc(f.folio || f.placa || f.correo || f.comentario || f.nombre || f.descripcion || '');
@@ -447,12 +578,52 @@ alCambiarSync.add((e) => {
   }
 });
 
+// ---------- cierre automático por inactividad ----------
+// Si el aparato no usa la app durante las horas elegidas en Configuración → Seguridad, se cierra la sesión y se
+// borra la copia de los datos (por si el teléfono se pierde). Lo que falte por subir se sube antes; sin internet
+// y con cambios pendientes se espera a poder subirlos, para no perderlos.
+let marcadaEn = 0;
+function marcarActividad() {
+  if (!yo || Date.now() - marcadaEn < 60e3) return;
+  marcadaEn = Date.now();
+  try { localStorage.setItem(CLAVE_ACTIVIDAD, String(marcadaEn)); } catch { /* sin espacio */ }
+}
+async function cerroPorInactividad() {
+  if (!sesion) return false;
+  const horas = Number(localStorage.getItem('cierre-horas')) || HORAS_CIERRE_OMISION;
+  const ultima = Number(localStorage.getItem(CLAVE_ACTIVIDAD) || 0);
+  if (!ultima || Date.now() - ultima < horas * 3600e3) return false;
+  if (await contarPendientes().catch(() => 0)) {
+    // Al abrir la app todavía no se puede subir (falta el perfil): sigue, y se vuelve a revisar en 5 minutos.
+    if (!yo) return false;
+    try { await sincronizar(); } catch { /* sin internet */ }
+    if (await contarPendientes().catch(() => 0)) return false;
+  }
+  await sesionTerminada(`Por seguridad se cerró la sesión: la app no se usó en ${horas === 1 ? '1 hora' : horas + ' horas'}. Vuelve a entrar.`);
+  return true;
+}
+['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, marcarActividad, { passive: true }));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cerroPorInactividad(); });
+setInterval(cerroPorInactividad, 5 * 60e3);
+
+// Botones de las pantallas de entrada (sin código en línea: lo prohíbe el blindaje de la página, ver index.html).
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-recargar]')) return location.reload();
+  if (e.target.closest('[data-salir]')) {
+    await sesionTerminada();
+  }
+});
+
 // ---------- arranque ----------
-async function iniciar() {
+async function iniciar(enlace = leerEnlaceCorreo()) {
   if (!SB || !LLAVE) { app.innerHTML = '<p class="alerta roja">Falta la configuración de Supabase (nube/config.js).</p>'; return; }
-  const enlace = leerEnlaceCorreo();
   if (enlace?.error) return pantallaLogin(enlace.error);
   if (!sesion) return pantallaLogin();
+  if (await cerroPorInactividad()) return;
+  // Si la persona ya activó la verificación en dos pasos, el código va antes que todo (también antes de cambiar contraseña).
+  try { if (!(await dosPasosListo(null, () => iniciar(enlace)))) return; } catch (e) {
+    return sesionTerminada(e.sesionTerminada ? e.message : 'Tu sesión terminó. Vuelve a iniciar sesión.');
+  }
   if (enlace && ['invite', 'recovery'].includes(enlace.tipo)) return pantallaNuevaClave(enlace.tipo);
 
   // Perfil: del servidor si hay internet; si no, el último guardado en el teléfono.
@@ -473,7 +644,11 @@ async function iniciar() {
     // El servidor respondió que la sesión no vale (no es falta de internet): se cierra.
     if (e.sesionTerminada || e.status === 401 || e.status === 403) return sesionTerminada(e.sesionTerminada ? e.message : 'Tu sesión terminó. Vuelve a iniciar sesión.');
     perfil = JSON.parse(localStorage.getItem(CLAVE_PERFIL) || 'null');
-    if (!perfil) { app.innerHTML = `<p class="alerta roja">Sin conexión. La primera vez se necesita internet para descargar los datos.</p><button class="boton separa" onclick="location.reload()">Reintentar</button>`; return; }
+    if (!perfil) { app.innerHTML = `<p class="alerta roja">Sin conexión. La primera vez se necesita internet para descargar los datos.</p><button class="boton separa" data-recargar>Reintentar</button>`; return; }
+  }
+  // La oficina necesita la verificación en dos pasos: sin ella el servidor no le da datos y aquí no se muestra la copia del teléfono.
+  try { if (!(await dosPasosListo(perfil.rol, () => iniciar()))) return; } catch (e) {
+    return sesionTerminada(e.sesionTerminada ? e.message : 'Tu sesión terminó. Vuelve a iniciar sesión.');
   }
   yo = perfil;
   pintarBarra(perfil);
@@ -484,10 +659,11 @@ async function iniciar() {
   if (!(await hayDatosLocales())) {
     app.innerHTML = '<p class="tenue">Descargando los datos al teléfono (solo la primera vez)…</p>';
     await sincronizar();
-    if (!(await hayDatosLocales())) { app.innerHTML = `<p class="alerta roja">No se pudieron descargar los datos: ${esc(estadoSync.error || 'sin conexión')}.</p><button class="boton separa" onclick="location.reload()">Reintentar</button>`; return; }
+    if (!(await hayDatosLocales())) { app.innerHTML = `<p class="alerta roja">No se pudieron descargar los datos: ${esc(estadoSync.error || 'sin conexión')}.</p><button class="boton separa" data-recargar>Reintentar</button>`; return; }
   } else sincronizar();
   navegar();
   renovarAvisos();
+  if (!localStorage.getItem(CLAVE_ACTIVIDAD)) marcarActividad(); // empieza a contar (después cuenta cada toque)
 }
 document.getElementById('sync').addEventListener('click', () => sincronizar());
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

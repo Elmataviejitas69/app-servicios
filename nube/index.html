@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#7a1f2b">
   <meta name="referrer" content="no-referrer">
+  <!-- Blindaje: la página solo ejecuta los archivos de la propia app (nada de código metido en el texto ni de otros
+       sitios) y solo habla con Supabase. Si alguien lograra colar código en un nombre o una nota, el navegador no lo corre
+       ni podría mandar los datos a otro lado. Las imágenes data:/blob: son el logotipo, el QR y las fotos guardadas. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.supabase.co; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <title>Mi negocio</title>
   <link rel="icon" href="../icono-192.png" type="image/png">
   <link rel="apple-touch-icon" href="../icono-180.png">

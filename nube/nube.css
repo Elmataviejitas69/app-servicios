@@ -78,3 +78,10 @@ input.falta { border-color: #9b2c2c !important; box-shadow: 0 0 0 3px rgba(220, 
 .lista-xml label.check > span { flex: 1; }
 .xml-unidad { flex-wrap: nowrap; align-items: center; margin: .35rem 0 0 1.8rem; }
 .xml-unidad select { width: auto; flex: 1; min-width: 0; }
+
+/* Verificación en dos pasos */
+.codigo-6 { font-size: 1.6rem; letter-spacing: .35em; text-align: center; font-variant-numeric: tabular-nums; max-width: 14rem; }
+.qr-dos { display: block; width: 200px; height: 200px; margin: .5rem auto; background: #fff; padding: 8px; border-radius: 8px; }
+.clave-dos { word-break: break-all; user-select: all; }
+.pasos-dos { padding-left: 1.3rem; margin: .8rem 0; }
+.pasos-dos li { margin: .3rem 0; }

@@ -11,6 +11,7 @@ async function guardarConfig(clave, valor) {
 
 // Color de la marca (barra de arriba y botones principales). Lo elige la dueña; empieza en guindo.
 const COLOR_MARCA = '#7a1f2b';
+const HORAS_CIERRE_OMISION = 8; // cierre automático por inactividad (Configuración → Seguridad)
 const COLORES_MARCA = [['Guindo', '#7a1f2b'], ['Negro', '#151515'], ['Olivo', '#4f5d3f'], ['Camel', '#7d5a2c'], ['Azul marino', '#1f2f4f'], ['Café', '#4a3426']];
 // Luminancia: el texto va en blanco, así que el color debe ser oscuro (contraste 4.5 o más).
 function colorLegible(hex) {
@@ -29,6 +30,7 @@ try { ponerColor(localStorage.getItem('color-marca')); } catch { /* sin localSto
 // Logotipo, nombre y color en la barra de arriba.
 function aplicarLogo() {
   ponerColor(cfg('color_marca'));
+  try { localStorage.setItem('cierre-horas', cfg('cierre_horas') || ''); } catch { /* sin espacio */ } // lo usa el cierre automático (nube.js)
   const marca = document.querySelector('.barra .marca');
   if (!marca) return;
   const img = marca.querySelector('img');
@@ -85,6 +87,10 @@ function vistaConfig() {
       <p class="tenue chica">El de la barra de arriba y los botones principales, en todos los teléfonos. Puede ser el de tu logotipo.</p>
       <div class="fila colores-marca">${COLORES_MARCA.map(([n, c]) => `<button type="button" class="muestra-color${(cfg('color_marca') || COLOR_MARCA).toLowerCase() === c ? ' elegido' : ''}" data-color="${c}" style="--m:${c}"><span></span>${n}</button>`).join('')}
         <label class="muestra-color otro">Otro<input type="color" id="i-color" value="${esc(cfg('color_marca') || COLOR_MARCA)}"></label></div></section>
+    <section class="panel"><h2>Seguridad</h2>
+      <p class="tenue chica">Si un teléfono o computadora no usa la app durante este tiempo, la sesión se cierra sola y se borra la copia de los datos de ese aparato (por si se pierde o lo agarra alguien más). Al volver se pide contraseña y código.</p>
+      <label>Cerrar la sesión tras<select id="s-cierre">${[[1, '1 hora'], [4, '4 horas'], [8, '8 horas (recomendado)'], [12, '12 horas'], [24, '1 día'], [72, '3 días']]
+        .map(([h, t]) => `<option value="${h}"${String(cfg('cierre_horas') || HORAS_CIERRE_OMISION) === String(h) ? ' selected' : ''}>${t} sin usarla</option>`).join('')}</select></label></section>
     <section class="panel" hidden><div class="entre"><h2>Agencias</h2><button class="boton chico" id="b-agencia">+ Agregar agencia</button></div>
       <div class="tabla-caja"><table><thead><tr><th>Agencia</th><th>RFC</th><th>Folio</th><th>Crédito</th><th></th></tr></thead><tbody id="t-agencias">
       ${agencias.map((a) => `<tr class="clic" data-ag="${a.id}"><td><strong>${esc(a.nombre)}</strong>${a.activa === false ? ' <span class="pastilla no">inactiva</span>' : ''}${pendiente(a)}</td>
@@ -125,6 +131,10 @@ function vistaConfig() {
   };
   $('.colores-marca').addEventListener('click', (e) => { const b = e.target.closest('[data-color]'); if (b) elegirColor(b.dataset.color); });
   $('#i-color').addEventListener('change', (e) => elegirColor(e.target.value));
+  $('#s-cierre').addEventListener('change', async (e) => {
+    await guardarConfig('cierre_horas', e.target.value);
+    aplicarLogo(); aviso('Guardado. Los demás aparatos lo toman al sincronizar.', 'ok');
+  });
   $('#b-sin-logo')?.addEventListener('click', async () => {
     if (!confirm('¿Quitar el logotipo?')) return;
     await guardarConfig('logo', ''); aplicarLogo(); vistaConfig();
