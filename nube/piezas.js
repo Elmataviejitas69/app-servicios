@@ -164,7 +164,7 @@ function vistaTablero() {
   if (p.get('vista')) localStorage.setItem('vista-tablero', vista);
   const h = new Date().getHours();
   const saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
-  const nombre = String(yo.nombre || '').trim().split(/s+/)[0];
+  const nombre = String(yo.nombre || '').trim().split(' ')[0];
   const hoy = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
   app.innerHTML = `
     <section class="portada">
