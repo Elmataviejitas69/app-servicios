@@ -302,6 +302,7 @@ function pintarBarra(perfil) {
     ...(['admin', 'lector'].includes(perfil.rol) ? [['#/cobros', 'cobros', 'Por cobrar'], ['#/entregadas', 'entregadas', 'Entregadas'], ['#/compras', 'compras', 'Compras']] : []),
     ...(perfil.rol === 'admin' ? [['#/config', 'config', 'Configuración'], ['#/admin', 'admin', 'Administración']] : []),
   ].map(([h, r, t]) => `<a href="${h}" data-ruta="${r}">${t}</a>`).join('') : '';
+  pintarTabs(perfil, [...menu.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.dataset.ruta, a.textContent]));
   document.getElementById('sync').hidden = !perfil;
   const salir = document.getElementById('salir');
   salir.hidden = !perfil;
@@ -311,6 +312,60 @@ function pintarBarra(perfil) {
     try { await authHttp('POST', '/logout', null, sesion?.access_token); } catch { /* sin red: igual se borra aquí */ }
     await sesionTerminada();
   };
+}
+
+// ---------- Celular: barra de pestañas abajo (con botón central para recibir) y hoja «Más» con lo demás ----------
+// Los íconos son dibujos de líneas propios (SVG en el HTML; no son código, el blindaje los permite).
+const ICONOS = {
+  tablero: '<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
+  piezas: '<path d="M5 8.5h14l-1.1 11.6a1 1 0 0 1-1 .9H7.1a1 1 0 0 1-1-.9z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/>',
+  terminadas: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
+  cobros: '<rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5v5M17.5 9.5v5"/>',
+  entregadas: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/>',
+  compras: '<path d="M6 3.5h12v17l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-2 1.3z"/><path d="M9 8.5h6M9 12h6"/>',
+  config: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  admin: '<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M15.5 5.8a3 3 0 0 1 0 5.4M17.5 19a5.5 5.5 0 0 0-2.3-4.4"/>',
+  mas: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>',
+  mas_activo: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+  nueva: '<path d="M12 5v14M5 12h14"/>',
+  salir: '<path d="M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h9"/>',
+  buscar: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+};
+const icono = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONOS[n] || ''}</svg>`;
+const RUTAS_PRINCIPALES = ['tablero', 'piezas', 'terminadas'];
+function pintarTabs(perfil, items) {
+  const tabs = document.getElementById('tabs');
+  const hoja = document.getElementById('hoja-mas');
+  tabs.hidden = !perfil;
+  if (!perfil) { tabs.innerHTML = ''; return; }
+  const corto = { tablero: 'Inicio', piezas: 'Piezas', terminadas: 'Terminadas' };
+  const principales = items.filter(([, r]) => RUTAS_PRINCIPALES.includes(r));
+  const resto = items.filter(([, r]) => !RUTAS_PRINCIPALES.includes(r));
+  const tab = ([h, r]) => `<a href="${h}" data-ruta="${r}">${icono(r)}<span>${corto[r]}</span></a>`;
+  const centro = puede('recibir') ? `<a href="#/nueva" class="tab-nueva" data-ruta="nueva" aria-label="Recibir pieza">${icono('nueva')}</a>` : '';
+  tabs.innerHTML = principales.slice(0, 2).map(tab).join('') + centro + principales.slice(2).map(tab).join('')
+    + `<button type="button" data-ruta="mas" data-abrir-mas>${icono('mas')}<span>Más</span></button>`;
+  const inicial = (perfil.nombre || perfil.correo || '?').trim().charAt(0).toUpperCase();
+  hoja.innerHTML = `<div class="hoja-asa"></div>
+    <div class="hoja-perfil"><span class="avatar">${esc(inicial)}</span><div><b>${esc(perfil.nombre || perfil.correo)}</b><div class="tenue chica">${esc(ROL_TXT[perfil.rol])}</div></div></div>
+    ${resto.length ? `<nav class="hoja-lista">${resto.map(([h, r, t]) => `<a href="${h}" data-ruta="${r}">${icono(r)}<span>${esc(t)}</span><i>›</i></a>`).join('')}</nav>` : ''}
+    <button type="button" class="hoja-salir" data-salir-hoja>${icono('salir')}<span>Cerrar sesión</span></button>`;
+}
+document.getElementById('tabs').addEventListener('click', (e) => {
+  if (!e.target.closest('[data-abrir-mas]')) return;
+  const hoja = document.getElementById('hoja-mas');
+  if (!hoja.open) hoja.showModal();
+});
+document.getElementById('hoja-mas').addEventListener('click', (e) => {
+  const hoja = e.currentTarget;
+  if (e.target === hoja || e.target.closest('.hoja-lista a')) hoja.close(); // tocar fuera o elegir una opción
+  if (e.target.closest('[data-salir-hoja]')) { hoja.close(); document.getElementById('salir').click(); }
+});
+function marcarTab(ruta) {
+  document.querySelectorAll('#tabs [data-ruta], #hoja-mas [data-ruta]').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === ruta));
+  const enMas = !!document.querySelector(`#hoja-mas [data-ruta="${ruta}"]`);
+  const mas = document.querySelector('#tabs [data-abrir-mas]');
+  if (mas) { mas.classList.toggle('activo', enMas); mas.querySelector('.ico').innerHTML = ICONOS[enMas ? 'mas_activo' : 'mas']; }
 }
 
 // Indicador de sincronización (arriba): tocarlo sincroniza ahora.
@@ -551,6 +606,9 @@ function navegar() {
     const m = camino.match(re);
     if (!m) continue;
     document.querySelectorAll('#menu a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === menu));
+    marcarTab(/^\/nueva$/.test(camino) ? 'nueva' : menu);
+    const hoja = document.getElementById('hoja-mas');
+    if (hoja.open) hoja.close();
     try { const r = fn(m); repintar = menu === 'admin' ? null : r; } catch (e) { app.innerHTML = `<p class="alerta roja">No se pudo mostrar: ${esc(e.message)}</p>`; }
     return;
   }

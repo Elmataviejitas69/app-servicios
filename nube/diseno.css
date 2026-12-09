@@ -1,0 +1,174 @@
+/* Diseño «Atelier» (dic 2026): mismos tonos de la marca (guindo elegible, beige, crema y negro), formas más suaves,
+   barra de pestañas abajo en el celular y una portada con costura punteada (como el pespunte de una bolsa).
+   Va al final: solo ajusta lo de estilos.css y nube.css. Para volver al diseño anterior basta quitar su <link> en index.html. */
+:root {
+  --radio: 16px;
+  --radio-chico: 12px;
+  --sombra: 0 1px 2px rgba(60, 40, 20, .05), 0 6px 18px -8px rgba(60, 40, 20, .14);
+  --marca-suave: color-mix(in srgb, var(--marca) 9%, #fff);
+  --marca-tinta: color-mix(in srgb, var(--marca) 85%, #000);
+  --tabs-alto: 68px;
+}
+h1 { font-weight: 500; letter-spacing: -.005em; }
+.ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---------- Tarjetas, paneles y tablas ---------- */
+.panel, .tabla-caja, .grupo-estatus { border-radius: var(--radio); border-color: color-mix(in srgb, var(--borde) 70%, #fff); box-shadow: var(--sombra); }
+.panel { padding: 1.2rem 1.25rem; }
+.tarjeta { border-radius: var(--radio); border: 0; box-shadow: var(--sombra); position: relative; overflow: hidden; }
+.tarjeta::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--color, var(--beige)); }
+.tarjeta .cifra { font-weight: 300; letter-spacing: -.02em; }
+
+.tarjeta-u { border-radius: var(--radio); border: 1px solid transparent; box-shadow: var(--sombra); padding: .75rem .8rem; gap: .15rem .75rem; transition: transform .12s ease, box-shadow .15s ease; }
+.tarjeta-u:hover { border-color: transparent; box-shadow: 0 1px 2px rgba(60, 40, 20, .06), 0 12px 24px -12px rgba(60, 40, 20, .28); }
+.tarjeta-u:active { transform: scale(.985); }
+.tarjeta-u .miniatura { width: 62px; height: 62px; border-radius: var(--radio-chico); }
+.tarjeta-u .tu-folio { font-weight: 600; letter-spacing: .08em; color: var(--suave); font-size: .82rem; }
+.tarjeta-u .tu-veh { font-size: .98rem; }
+.tarjeta-u.urg-amarilla { border-left-width: 0; box-shadow: inset 4px 0 0 #e2b007, var(--sombra); }
+.tarjeta-u.urg-roja { border-left-width: 0; box-shadow: inset 4px 0 0 #c62828, var(--sombra); }
+.tarjeta-u.nueva { border-color: var(--marca); box-shadow: 0 0 0 3px color-mix(in srgb, var(--marca) 14%, transparent), var(--sombra); }
+.tarjeta-u.retirada { box-shadow: none; border: 1px dashed #b9b2a7; }
+
+.columna { background: color-mix(in srgb, var(--beige) 22%, var(--fondo)); border-radius: 20px; padding: .7rem; }
+.columna > header { border-bottom: 0; padding: .2rem .3rem .7rem; font-weight: 600; }
+.columna > header::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c, #a99d8b); flex: none; }
+
+th { background: transparent; letter-spacing: .1em; font-weight: 500; }
+td { border-bottom-color: color-mix(in srgb, var(--borde) 55%, #fff); }
+.grupo-estatus > summary { border-left: 0; padding: .85rem 1.1rem; }
+
+/* ---------- Botones, campos y chips ---------- */
+.boton { border-radius: 999px; min-height: 40px; padding: .45rem 1.05rem; }
+.boton.chico { min-height: 32px; padding: .2rem .75rem; }
+.boton.grande { min-height: 50px; padding: .6rem 1.35rem; }
+.boton.primario { box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--marca) 80%, transparent); }
+input, select, textarea { border-radius: var(--radio-chico); min-height: 44px; }
+input[type="checkbox"] { min-height: 0; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--marca); box-shadow: 0 0 0 3px color-mix(in srgb, var(--marca) 15%, transparent); }
+.chip { border-radius: 999px; padding: .4rem .9rem; border-color: transparent; background: #fff; box-shadow: var(--sombra); }
+/* Selector de vista (Lista / Tablero / Por entrega) como un interruptor */
+.barra-filtros > span.fila { background: color-mix(in srgb, var(--beige) 25%, var(--fondo)); padding: 4px; border-radius: 999px; gap: 2px; }
+.barra-filtros > span.fila .chip { box-shadow: none; background: transparent; }
+.barra-filtros > span.fila .chip.activo { background: #fff; color: var(--marca-tinta); border-color: transparent; box-shadow: var(--sombra); }
+.etiqueta-est { border: 0; }
+dialog { border-radius: 24px; }
+.alerta { border-radius: var(--radio-chico); }
+
+/* ---------- Portada del tablero (saludo, cifras y búsqueda) ---------- */
+.portada {
+  position: relative; isolation: isolate; color: #fff; background: var(--marca);
+  border-radius: 26px; padding: 1.3rem 1.4rem 1.4rem; margin-bottom: 1rem; overflow: hidden;
+}
+/* Costura punteada, como el pespunte de una bolsa */
+.portada::after { content: ""; position: absolute; inset: 9px; border: 1.5px dashed rgba(255, 255, 255, .26); border-radius: 19px; pointer-events: none; z-index: -1; }
+.portada-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.portada-saludo { margin: 0; font-size: 1.05rem; color: color-mix(in srgb, var(--beige) 55%, #fff); }
+.portada-fecha { margin: 0; font-size: .74rem; letter-spacing: .16em; text-transform: uppercase; color: rgba(255, 255, 255, .62); }
+.portada h1 { margin: .9rem 0 .2rem; font-size: 1.75rem; font-weight: 400; letter-spacing: -.01em; }
+.portada h1 #cuantas { display: none; }
+.portada-recibir { background: #fff; color: var(--marca-tinta); border-color: #fff; font-weight: 600; box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .45); }
+.portada-recibir:hover { background: #f6f1e8; }
+.portada-cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: .9rem 0 1rem; }
+.portada-cifras div { background: rgba(255, 255, 255, .1); border-radius: 14px; padding: .6rem .7rem .55rem; min-width: 0; }
+.portada-cifras b { display: block; font-size: 1.9rem; font-weight: 300; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.portada-cifras span { display: block; font-size: .72rem; letter-spacing: .05em; color: rgba(255, 255, 255, .75); line-height: 1.25; }
+.portada-buscar { position: relative; display: block; }
+.portada-buscar .ico { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--suave); width: 20px; height: 20px; }
+.portada-buscar input { min-height: 50px; padding-left: 44px; border: 0; border-radius: 16px; font-size: 1rem; box-shadow: 0 8px 22px -12px rgba(0, 0, 0, .45); }
+.portada-buscar input:focus { border: 0; box-shadow: 0 0 0 3px rgba(255, 255, 255, .35); }
+.barra-filtros { margin-top: .4rem; }
+.leyenda-dias { margin: -.3rem 0 .9rem; font-size: .75rem; flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+.leyenda-dias .dias { font-size: .72rem; padding: .05rem .45rem; }
+.leyenda-dias .dias b { font-size: .85rem; }
+
+/* ---------- Barra de pestañas (solo celular) ---------- */
+.tabs { display: none; }
+#hoja-mas:not([open]) { display: none; }
+@media (max-width: 860px) {
+  body:has(#tabs:not([hidden])) { padding-bottom: calc(var(--tabs-alto) + 26px + env(safe-area-inset-bottom)); }
+  body:has(#tabs:not([hidden])) #menu, body:has(#tabs:not([hidden])) #salir { display: none !important; }
+  body:has(#tabs:not([hidden])) .barra { flex-wrap: nowrap; padding: .55rem .9rem; padding-top: max(.55rem, env(safe-area-inset-top)); }
+  body:has(#tabs:not([hidden])) .marca { min-width: 0; font-size: .82rem; letter-spacing: .12em; }
+  body:has(#tabs:not([hidden])) .marca span { overflow: hidden; text-overflow: ellipsis; }
+  body:has(#tabs:not([hidden])) .marca img { width: 30px; height: 30px; flex: none; }
+  body:has(#tabs:not([hidden])) .sync { flex: none; }
+
+  .tabs:not([hidden]) {
+    display: flex; align-items: center; justify-content: space-around;
+    position: fixed; z-index: 40; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom));
+    height: var(--tabs-alto); padding: 0 6px; background: #fff; border-radius: 24px;
+    box-shadow: 0 1px 0 rgba(60, 40, 20, .04), 0 14px 34px -10px rgba(60, 30, 20, .32);
+  }
+  .tabs a, .tabs button {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px;
+    background: none; border: 0; font: inherit; font-size: .68rem; font-weight: 500; letter-spacing: .03em; color: #9a9084; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; position: relative;
+  }
+  .tabs a:hover { text-decoration: none; }
+  .tabs a span, .tabs button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .tabs .ico { width: 23px; height: 23px; transition: transform .15s ease; }
+  .tabs .activo { color: var(--marca-tinta); font-weight: 600; }
+  .tabs .activo .ico { stroke-width: 1.9; }
+  .tabs .activo::after { content: ""; position: absolute; top: -1px; width: 18px; height: 3px; border-radius: 0 0 3px 3px; background: var(--marca); }
+  .tabs a:active .ico, .tabs button:active .ico { transform: scale(.88); }
+  .tabs a.con-punto::before { content: ""; position: absolute; top: 4px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 50%; background: #e53935; box-shadow: 0 0 0 2px #fff; }
+  /* Botón central «Recibir pieza», con su costura */
+  .tabs .tab-nueva { flex: 0 0 auto; width: 58px; height: 58px; margin: -30px 4px 0; padding: 0; justify-content: center; border-radius: 50%; color: #fff;
+    background: var(--marca); box-shadow: 0 0 0 5px var(--fondo), 0 10px 22px -6px color-mix(in srgb, var(--marca) 70%, transparent); }
+  .tabs .tab-nueva .ico { width: 26px; height: 26px; stroke-width: 2; }
+  .tabs .tab-nueva.activo { color: #fff; }
+  .tabs .tab-nueva.activo::after { display: none; }
+  .tabs .tab-nueva::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; border: 1.2px dashed rgba(255, 255, 255, .45); }
+
+  /* Hoja «Más» que sube desde abajo */
+  .hoja[open] { margin: auto 0 0; width: 100%; max-width: 100%; max-height: 85vh; border-radius: 26px 26px 0 0; padding: .5rem 1rem calc(1.2rem + env(safe-area-inset-bottom)); background: var(--fondo); animation: hoja-sube .22s cubic-bezier(.2, .8, .3, 1); }
+  .hoja::backdrop { background: rgba(21, 21, 21, .4); }
+  .hoja-asa { width: 42px; height: 5px; border-radius: 5px; background: #d9cfbf; margin: .2rem auto .9rem; }
+  .hoja-perfil { display: flex; align-items: center; gap: .8rem; padding: .2rem .3rem 1rem; }
+  .avatar { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--marca); color: #fff; font-size: 1.2rem; font-weight: 500; flex: none; box-shadow: 0 0 0 3px #fff, 0 0 0 4px var(--beige); }
+  .hoja-lista { background: #fff; border-radius: 20px; box-shadow: var(--sombra); overflow: hidden; }
+  .hoja-lista a { display: flex; align-items: center; gap: .85rem; padding: .95rem 1rem; color: var(--texto); font-weight: 500; }
+  .hoja-lista a + a { border-top: 1px solid color-mix(in srgb, var(--borde) 55%, #fff); }
+  .hoja-lista a:hover { text-decoration: none; background: var(--marca-suave); }
+  .hoja-lista a .ico { color: var(--marca); }
+  .hoja-lista a span { flex: 1; }
+  .hoja-lista a i { font-style: normal; color: #b9ad9b; font-size: 1.3rem; line-height: 1; }
+  .hoja-lista a.activo { background: var(--marca-suave); color: var(--marca-tinta); font-weight: 600; }
+  .hoja-salir { display: flex; align-items: center; gap: .85rem; width: 100%; margin-top: .8rem; padding: .95rem 1rem; border: 0; border-radius: 20px; background: #fff; box-shadow: var(--sombra); font: inherit; font-weight: 500; color: var(--rojo); cursor: pointer; }
+
+  /* Lo que va pegado abajo sube para no quedar detrás de la barra */
+  body:has(#tabs:not([hidden])) .alerta.flotante, body:has(#tabs:not([hidden])) #aviso { bottom: calc(var(--tabs-alto) + 24px + env(safe-area-inset-bottom)); }
+  body:has(#tabs:not([hidden])) .barra-guardar { bottom: calc(var(--tabs-alto) + 14px + env(safe-area-inset-bottom)); }
+
+  /* Portada a todo lo ancho, pegada a la barra de arriba */
+  .portada { margin: -.75rem -.75rem 1rem; border-radius: 0 0 30px 30px; padding: 1rem 1.15rem 1.25rem; }
+  .portada::after { inset: 0 9px 9px; border-top: 0; border-radius: 0 0 22px 22px; }
+  .portada h1 { font-size: 1.5rem; margin-top: .7rem; }
+  .portada-cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portada-cifras b { font-size: 1.6rem; }
+  body:has(#tabs:not([hidden])) .portada-recibir { display: none; }
+  .barra-filtros { gap: .5rem; }
+  .barra-filtros > span.fila { margin-left: 0 !important; width: 100%; flex-wrap: nowrap; }
+  .barra-filtros > span.fila .chip { flex: 1; justify-content: center; }
+  .barra-filtros select { width: 100%; }
+}
+/* Lista de piezas en celular: cada renglón es una tarjeta */
+@media (max-width: 860px) {
+  .tabla-caja:has(.tabla-lista) { background: transparent; box-shadow: none; border: 0; overflow: visible; }
+  table.tabla-lista tbody { display: grid; gap: .7rem; }
+  table.tabla-lista tr { background: #fff; border: 0; border-radius: var(--radio); box-shadow: var(--sombra); padding: .85rem 1rem; display: grid; grid-template-columns: auto 1fr; column-gap: .7rem; }
+  table.tabla-lista td { grid-column: 1 / -1; font-size: .88rem; padding: .12rem 0; }
+  table.tabla-lista td.folio-l { grid-column: 1; grid-row: 1; font-weight: 600; color: var(--suave); letter-spacing: .08em; justify-content: flex-start; align-self: center; }
+  table.tabla-lista td.folio-l::before, table.tabla-lista td.principal::before { content: none; }
+  table.tabla-lista td.principal { grid-column: 2; grid-row: 1; font-size: 1rem; padding-bottom: .4rem; }
+}
+@keyframes hoja-sube { from { transform: translateY(40%); opacity: .4; } }
+
+/* ---------- Computadora: menú lateral con la opción elegida en «pastilla» ---------- */
+@media (min-width: 1180px) {
+  body:has(#menu:not([hidden])) #menu a { border-radius: 12px; }
+  body:has(#menu:not([hidden])) #menu a.activo { background: rgba(255, 255, 255, .14); box-shadow: none; color: #fff; font-weight: 500; }
+  body:has(#menu:not([hidden])) #menu a.activo::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: .6rem; border-radius: 50%; background: var(--beige); vertical-align: middle; }
+}
+@media print { .tabs, .hoja, .portada-buscar, .portada-recibir { display: none !important; } .portada { color: #000; background: none; } }

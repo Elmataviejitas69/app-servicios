@@ -117,7 +117,7 @@ async function confirmarRetiro(u) {
 function actualizarPuntoMenu() {
   if (yo?.rol !== 'editor') return;
   const n = vivos('unidades').filter((u) => (enTaller(u) && esNuevaParaMi(u)) || esRetiradaParaMi(u)).length;
-  document.querySelector('#menu a[data-ruta="tablero"]')?.classList.toggle('con-punto', n > 0);
+  document.querySelectorAll('#menu a[data-ruta="tablero"], #tabs a[data-ruta="tablero"]').forEach((a) => a.classList.toggle('con-punto', n > 0));
   try { if (n) navigator.setAppBadge?.(n); else navigator.clearAppBadge?.(); } catch { /* no soportado */ }
 }
 alCambiarSync.add((e) => { if (!e.sincronizando) actualizarPuntoMenu(); });
@@ -162,15 +162,22 @@ function vistaTablero() {
   const pedida = p.get('vista') || localStorage.getItem('vista-tablero');
   const vista = ['entrega', 'lista'].includes(pedida) && !(artesana && pedida === 'lista') ? pedida : 'estatus';
   if (p.get('vista')) localStorage.setItem('vista-tablero', vista);
+  const h = new Date().getHours();
+  const saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+  const nombre = String(yo.nombre || '').trim().split(/s+/)[0];
+  const hoy = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
   app.innerHTML = `
-    <div class="entre">
-      <div><h1>${artesana ? 'Mis trabajos' : 'Piezas en proceso'} <span class="tenue" id="cuantas" style="font-weight:400"></span></h1>
-        <div class="leyenda">Días desde que se recibió: ${pildoraDias(3)} hasta 7 ${pildoraDias(10)} 8 a 15 ${pildoraDias(20)} 16 a 30 ${pildoraDias(45)} más de 30</div></div>
-      ${puede('recibir') ? '<a class="boton primario grande" href="#/nueva">+ Recibir pieza</a>' : ''}
-    </div>
+    <section class="portada">
+      <div class="portada-cab">
+        <div><p class="portada-saludo">${esc(saludo)}${nombre ? ', ' + esc(nombre) : ''}</p><p class="portada-fecha">${esc(hoy)}</p></div>
+        ${puede('recibir') ? '<a class="boton portada-recibir" href="#/nueva">+ Recibir pieza</a>' : ''}
+      </div>
+      <h1>${artesana ? 'Mis trabajos' : 'Piezas en proceso'} <span id="cuantas"></span></h1>
+      <div class="portada-cifras" id="t-cifras"></div>
+      <label class="portada-buscar">${icono('buscar')}<input type="search" id="t-buscar" aria-label="Buscar" placeholder="Buscar folio, marca, trabajo${artesana ? '' : ', cliente'}…" value="${esc(p.get('q') || '')}"></label>
+    </section>
     <div id="t-avisos"></div><div id="panel-avisos"></div>
     <div class="barra-filtros">
-      <input type="search" id="t-buscar" placeholder="Buscar folio, marca, trabajo${artesana ? '' : ', cliente'}…" value="${esc(p.get('q') || '')}">
       ${artesana ? '' : `<select id="t-artesana"><option value="">Todas las artesanas</option><option value="-">Sin asignar</option>${opcionesArtesanas(p.get('a')).replace('<option value="">— Sin asignar —</option>', '')}</select>`}
       <span style="margin-left:auto" class="fila">
         ${artesana ? '' : `<a class="chip ${vista === 'lista' ? 'activo' : ''}" href="#/?vista=lista">Lista</a>`}
@@ -178,6 +185,7 @@ function vistaTablero() {
         <a class="chip ${vista === 'entrega' ? 'activo' : ''}" href="#/?vista=entrega">Por entrega</a>
       </span>
     </div>
+    <div class="leyenda leyenda-dias">Días desde que se recibió: ${pildoraDias(3)} hasta 7 ${pildoraDias(10)} 8 a 15 ${pildoraDias(20)} 16 a 30 ${pildoraDias(45)} más de 30</div>
     <div id="tablero"></div>`;
   const caja = $('#tablero');
   const pintar = () => {
@@ -197,6 +205,13 @@ function vistaTablero() {
       <p class="tenue chica">Estas piezas ya no son tuyas: no puedes cambiarles el estatus. Toca «Enterada» para quitarlas de tu lista.</p>
       <div class="rejilla-tarjetas">${retiradas.map((u) => tarjetaPieza(u)).join('')}</div></section>` : '';
     $('#cuantas').textContent = `(${lista.length})`;
+    // Cifras de la portada: de todas las piezas en proceso (sin los filtros de búsqueda).
+    const todas = vivos('unidades').filter(enTaller).filter(esMiaArtesana);
+    const semana = todas.filter((u) => { const f = u.fecha_promesa ? dias(hoyISO(), u.fecha_promesa) : null; return f != null && f >= 0 && f <= 7; }).length;
+    const urgentes = todas.filter((u) => urgenciaDe(u)).length;
+    const nuevas = artesana ? todas.filter(esNuevaParaMi).length : todas.filter((u) => !u.asignado_a).length;
+    $('#t-cifras').innerHTML = [[todas.length, 'en proceso'], [urgentes, urgentes === 1 ? 'urgente' : 'urgentes'], [semana, 'entregan esta semana'], [nuevas, artesana ? (nuevas === 1 ? 'nueva' : 'nuevas') : 'sin asignar']]
+      .map(([n, t]) => `<div><b>${n}</b><span>${t}</span></div>`).join('');
     pintarAvisosTablero(artesana);
     actualizarPuntoMenu();
     if (!lista.length) {
@@ -730,7 +745,7 @@ function vistaPiezas() {
       <input type="search" id="u-buscar" placeholder="Buscar folio, marca, trabajo${artesana ? '' : ', cliente, teléfono'}…" value="${esc(p.get('q') || '')}">
       ${artesana ? '' : `<select id="u-artesana"><option value="">Todas las artesanas</option><option value="-">Sin asignar</option>${opcionesArtesanas().replace('<option value="">— Sin asignar —</option>', '')}</select>`}
       <select id="u-estado"><option value="proceso">Por terminar</option><option value="terminadas">Terminadas (sin entregar)</option><option value="entregadas">Entregadas</option><option value="archivadas">Archivadas</option><option value="todas">Todas</option></select>
-    </div><p class="conteo" id="u-conteo"></p><div class="tabla-caja"><table><thead><tr>
+    </div><p class="conteo" id="u-conteo"></p><div class="tabla-caja"><table class="responsiva tabla-lista"><thead><tr>
       <th>Folio</th><th>Pieza</th>${cliente ? '<th>Cliente</th>' : ''}<th>Trabajo</th>${artesana ? '' : '<th>Artesana</th>'}<th>Recibida</th><th>Entrega</th><th>Estatus</th><th>Último cambio</th>${dinero ? '<th>Cobro</th>' : ''}</tr></thead><tbody id="u-filas"></tbody></table></div>`;
   const pintar = () => {
     const q = $('#u-buscar').value.trim().toLowerCase();
@@ -743,10 +758,10 @@ function vistaPiezas() {
       .sort((x, y) => String(y.fecha_ingreso || '').localeCompare(String(x.fecha_ingreso || '')) || String(y.folio || '').localeCompare(String(x.folio || '')));
     $('#u-conteo').textContent = `${l.length} pieza${l.length === 1 ? '' : 's'}${l.length > 300 ? ' (se muestran 300; usa la búsqueda)' : ''}`;
     const cols = 7 + (dinero ? 1 : 0) + (cliente ? 1 : 0) + (artesana ? 0 : 1);
-    $('#u-filas').innerHTML = l.slice(0, 300).map((u) => `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '—')}</td><td>${vehiculo(u)}</td>
-      ${cliente ? `<td>${esc(D.cobros.get(u.id)?.cliente || '')}</td>` : ''}<td>${esc((u.trabajo || '').slice(0, 60))}</td>
-      ${artesana ? '' : `<td>${u.asignado_a ? esc(nombrePersona(u.asignado_a)) : '<span class="tenue">Sin asignar</span>'}${u.asignado_antes && u.asignado_antes !== u.asignado_a ? `<div class="tenue chica">antes: ${esc(nombrePersona(u.asignado_antes))}</div>` : ''}</td>`}<td>${fFecha(u.fecha_ingreso)}</td><td>${fFecha(u.fecha_entrega || u.fecha_promesa)} ${pildoraEntrega(u)}</td>
-      <td>${etiquetaEstatus(estatusDe(u))}</td><td>${celdaCambio(u)}</td>${dinero ? `<td>${estadoCobro(D.cobros.get(u.id))}</td>` : ''}</tr>`).join('')
+    $('#u-filas').innerHTML = l.slice(0, 300).map((u) => `<tr class="clic" data-id="${u.id}"><td class="mono folio-l" data-t="Folio">${esc(u.folio || '—')}</td><td class="principal" data-t="Pieza">${vehiculo(u)}</td>
+      ${cliente ? `<td data-t="Cliente">${esc(D.cobros.get(u.id)?.cliente || '')}</td>` : ''}<td data-t="Trabajo">${esc((u.trabajo || '').slice(0, 60))}</td>
+      ${artesana ? '' : `<td data-t="Artesana">${u.asignado_a ? esc(nombrePersona(u.asignado_a)) : '<span class="tenue">Sin asignar</span>'}${u.asignado_antes && u.asignado_antes !== u.asignado_a ? `<div class="tenue chica">antes: ${esc(nombrePersona(u.asignado_antes))}</div>` : ''}</td>`}<td data-t="Recibida">${fFecha(u.fecha_ingreso)}</td><td data-t="Entrega">${fFecha(u.fecha_entrega || u.fecha_promesa)} ${pildoraEntrega(u)}</td>
+      <td data-t="Estatus">${etiquetaEstatus(estatusDe(u))}</td><td data-t="Último cambio">${celdaCambio(u)}</td>${dinero ? `<td data-t="Cobro">${estadoCobro(D.cobros.get(u.id))}</td>` : ''}</tr>`).join('')
       || `<tr><td colspan="${cols}" class="tenue">Sin resultados.</td></tr>`;
   };
   $('#u-filas').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) location.hash = `#/pieza/${tr.dataset.id}`; });
