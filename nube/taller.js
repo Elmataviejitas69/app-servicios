@@ -94,6 +94,78 @@ async function reducirImagen(archivo, max = 1600, calidad = 0.82) {
   return new Promise((res) => c.toBlob(res, 'image/jpeg', calidad));
 }
 
+// Cámara dentro de la app: se queda abierta para tomar varias fotos seguidas y regresa la lista (File[]).
+// La cámara del teléfono (input "capture") solo deja una foto por vez. Si el navegador no da permiso de cámara,
+// se usa esa como respaldo (una foto). Cancelar regresa [] (no guarda nada).
+function tomarVariasFotos() {
+  return new Promise((listo) => {
+    if (!navigator.mediaDevices?.getUserMedia) return listo(fotoNativa());
+    const caja = document.createElement('div');
+    caja.className = 'camara';
+    caja.innerHTML = `<video playsinline muted autoplay></video><div class="camara-destello"></div>
+      <div class="camara-arriba"><button type="button" class="boton" data-cancelar>Cancelar</button><span class="camara-cuenta">0 fotos</span></div>
+      <div class="camara-tiras"></div>
+      <div class="camara-abajo"><span></span><button type="button" class="camara-disparo" aria-label="Tomar foto"></button>
+        <button type="button" class="boton primario" data-listo disabled>Listo</button></div>`;
+    document.body.append(caja);
+    document.body.classList.add('con-camara');
+    const video = caja.querySelector('video');
+    const fotos = [];
+    let flujo = null;
+    const cerrar = (resultado) => {
+      flujo?.getTracks().forEach((t) => t.stop());
+      fotos.forEach((f) => URL.revokeObjectURL(f.url));
+      caja.remove();
+      document.body.classList.remove('con-camara');
+      listo(resultado);
+    };
+    const pintar = () => {
+      caja.querySelector('.camara-cuenta').textContent = `${fotos.length} foto${fotos.length === 1 ? '' : 's'}`;
+      caja.querySelector('[data-listo]').disabled = !fotos.length;
+      caja.querySelector('[data-listo]').textContent = fotos.length ? `Listo (${fotos.length})` : 'Listo';
+      caja.querySelector('.camara-tiras').innerHTML = fotos.map((f, i) => `<button type="button" data-quitar="${i}" aria-label="Quitar foto ${i + 1}"><img src="${f.url}" alt=""><span>×</span></button>`).join('');
+    };
+    caja.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-cancelar]')) {
+        if (fotos.length && !confirm(`¿Descartar las ${fotos.length} foto(s) tomadas?`)) return;
+        return cerrar([]);
+      }
+      if (e.target.closest('[data-listo]')) return cerrar(fotos.map((f) => f.archivo));
+      const q = e.target.closest('[data-quitar]');
+      if (q) { URL.revokeObjectURL(fotos[q.dataset.quitar].url); fotos.splice(Number(q.dataset.quitar), 1); return pintar(); }
+      if (e.target.closest('.camara-disparo') && video.videoWidth) {
+        const c = document.createElement('canvas');
+        c.width = video.videoWidth; c.height = video.videoHeight;
+        c.getContext('2d').drawImage(video, 0, 0);
+        const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
+        if (!blob) return;
+        const archivo = new File([blob], `foto-${Date.now()}.jpg`, { type: 'image/jpeg' });
+        fotos.push({ archivo, url: URL.createObjectURL(blob) });
+        caja.querySelector('.camara-destello').animate?.([{ opacity: 0.8 }, { opacity: 0 }], { duration: 180 });
+        navigator.vibrate?.(30);
+        pintar();
+      }
+    });
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } })
+      .then((s) => { flujo = s; video.srcObject = s; })
+      .catch(() => {
+        // Sin permiso o sin cámara: se ofrece la del teléfono (una foto por vez). Necesita un toque para abrirse.
+        caja.innerHTML = `<div class="camara-error"><p>No se pudo abrir la cámara dentro de la app. Revisa que la app tenga permiso de usar la cámara (en el candado o en los ajustes del teléfono).</p>
+          <button type="button" class="boton primario" data-nativa>Usar la cámara del teléfono (una foto)</button> <button type="button" class="boton" data-cancelar>Cancelar</button></div>`;
+        caja.querySelector('[data-nativa]').onclick = async () => cerrar(await fotoNativa());
+      });
+  });
+}
+function fotoNativa() {
+  return new Promise((listo) => {
+    const i = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
+    i.setAttribute('capture', 'environment');
+    i.addEventListener('change', () => listo([...i.files]));
+    i.addEventListener('cancel', () => listo([]));
+    i.click();
+  });
+}
+
 // Fotos privadas: se cargan cuando la tarjeta se ve en pantalla.
 const observador = 'IntersectionObserver' in window ? new IntersectionObserver((entradas) => {
   for (const e of entradas) if (e.isIntersecting) { observador.unobserve(e.target); cargarImg(e.target); }

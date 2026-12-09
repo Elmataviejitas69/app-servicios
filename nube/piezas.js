@@ -290,7 +290,10 @@ function vistaNuevaPieza() {
         <label>No. de serie / código<input name="vin" class="mayus" autocomplete="off"></label>
         <label class="ancho">Trabajo a realizar *<textarea name="trabajo" placeholder="Ej. Limpieza profunda, tintura de asas y cambio de cierre"></textarea></label>
         <label class="ancho">Cómo llega (detalles, rayones, faltantes)<textarea name="notas"></textarea></label>
-        <label class="ancho">Fotos de cómo llega<input type="file" name="fotos" accept="image/*" multiple></label></section>
+        <div class="ancho campo-fotos"><span class="etiqueta-campo">Fotos de cómo llega</span>
+          <div class="fila"><button type="button" class="boton" id="np-camara">Tomar fotos</button>
+            <label class="boton">Elegir de la galería<input type="file" id="np-galeria" accept="image/*" multiple hidden></label></div>
+          <div class="miniaturas-nuevas" id="np-fotos"></div></div></section>
       <section class="panel rejilla separa"><h2 class="ancho">Entrega</h2>
         <label>Fecha de recepción<input type="date" name="fecha_ingreso" value="${hoyISO()}" required></label>
         <label>Fecha de entrega<input type="date" name="fecha_promesa" value="${promesa}"></label>
@@ -311,6 +314,22 @@ function vistaNuevaPieza() {
     $('#saldo-previo').textContent = pr ? `Saldo al entregar: ${fDinero(Math.max(0, pr - an))}` : '';
   };
   f.precio.addEventListener('input', saldo); f.anticipo.addEventListener('input', saldo);
+  // Fotos de cómo llega: varias con la cámara de la app y/o de la galería; se pueden quitar antes de guardar.
+  const fotosNuevas = [];
+  const pintarFotos = () => {
+    fotosNuevas.forEach((x) => { x.url ||= URL.createObjectURL(x.archivo); });
+    $('#np-fotos').innerHTML = fotosNuevas.length ? fotosNuevas.map((x, i) => `<button type="button" data-quitar-foto="${i}" aria-label="Quitar foto ${i + 1}"><img src="${x.url}" alt=""><span>×</span></button>`).join('')
+      + `<span class="tenue chica">${fotosNuevas.length} foto${fotosNuevas.length === 1 ? '' : 's'}</span>` : '';
+  };
+  $('#np-camara').addEventListener('click', async () => { for (const a of await tomarVariasFotos()) fotosNuevas.push({ archivo: a }); pintarFotos(); });
+  $('#np-galeria').addEventListener('change', (e) => { for (const a of e.target.files) fotosNuevas.push({ archivo: a }); e.target.value = ''; pintarFotos(); });
+  $('#np-fotos').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-quitar-foto]');
+    if (!b) return;
+    const [x] = fotosNuevas.splice(Number(b.dataset.quitarFoto), 1);
+    if (x?.url) URL.revokeObjectURL(x.url);
+    pintarFotos();
+  });
   f.addEventListener('input', (e) => e.target.classList.remove('falta'));
   // Cliente que ya vino: se ofrecen sus datos.
   f.telefono.addEventListener('change', () => {
@@ -343,7 +362,7 @@ function vistaNuevaPieza() {
       unidad_id: u.id, cliente: d.cliente, telefono: d.telefono || null, correo: d.correo || null, precio, anticipo,
       fecha_anticipo: anticipo ? u.fecha_ingreso : null, forma_pago: d.forma_pago || null, liquidado: false, borrado: false,
     };
-    if (!(await confirmarPieza(u, cb, f.fotos.files.length))) return;
+    if (!(await confirmarPieza(u, cb, fotosNuevas.length))) return;
     f.dataset.guardando = '1';
     $$('button', f).forEach((b) => (b.disabled = true));
     try {
@@ -351,7 +370,7 @@ function vistaNuevaPieza() {
       await guardar('cobros', cb, 'nuevo');
       await registrarAvance(u, u.estatus_id, u.fecha_ingreso, null);
       const reducidas = [];
-      for (const a of f.fotos.files) {
+      for (const { archivo: a } of fotosNuevas) {
         const b = await reducirImagen(a);
         reducidas.push(b);
         await guardarFoto(u.id, b, a.name.replace(/\.\w+$/, '') + '.jpg');
@@ -465,7 +484,7 @@ function vistaPieza(id) {
           ${yo.rol === 'editor' ? '' : `<div><dt>Artesana</dt><dd>${puede('asignar') ? `<select id="s-artesana">${opcionesArtesanas(u.asignado_a)}</select>` : esc(nombrePersona(u.asignado_a)) || 'Sin asignar'}<div class="confirmacion">${estadoConfirmacion(u)}</div>${u.asignado_antes && u.asignado_antes !== u.asignado_a && !u.retiro_visto_en && nombrePersona(u.asignado_antes) ? `<div class="tenue chica">${esc(nombrePersona(u.asignado_antes))} todavía no ve que se le quitó.</div>` : ''}</dd></div>`}
         </dl></section>
         <section class="panel"><div class="entre"><h2>Fotos (${fotos.length})</h2>
-          ${puede('fotos') && mia ? '<label class="boton chico">+ Agregar fotos<input type="file" id="i-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
+          ${puede('fotos') && mia ? '<div class="fila"><button type="button" class="boton chico" id="b-camara">Tomar fotos</button><label class="boton chico">Galería<input type="file" id="i-fotos" accept="image/*" multiple hidden></label></div>' : ''}</div>
           ${fotos.length ? `<div class="galeria">${fotos.map((x) => `<a href="#" data-ver="${x.id}"><img data-foto="${x.id}" alt="Foto"></a>`).join('')}</div>` : '<p class="tenue">Sin fotos.</p>'}
           <p class="tenue chica">Las fotos se guardan privadas en el Drive del negocio.</p></section>
       </div>
@@ -527,13 +546,16 @@ function vistaPieza(id) {
     aviso(u.archivada ? 'Pieza de regreso en el tablero.' : 'Pieza archivada.', 'ok');
     repintar();
   });
-  $('#i-fotos')?.addEventListener('change', async (ev) => {
-    for (const a of ev.target.files) {
+  const guardarFotos = async (archivos) => {
+    if (!archivos.length) return;
+    for (const a of archivos) {
       try { await guardarFoto(id, await reducirImagen(a), a.name.replace(/\.\w+$/, '') + '.jpg'); } catch (e) { aviso(e.message, 'roja'); }
     }
-    aviso(navigator.onLine ? 'Fotos guardadas; subiendo…' : 'Fotos guardadas en el teléfono. Se suben cuando haya internet.', 'ok');
+    aviso(navigator.onLine ? `${archivos.length} foto(s) guardada(s); subiendo…` : 'Fotos guardadas en el teléfono. Se suben cuando haya internet.', 'ok');
     repintar();
-  });
+  };
+  $('#i-fotos')?.addEventListener('change', (ev) => guardarFotos([...ev.target.files]));
+  $('#b-camara')?.addEventListener('click', async () => guardarFotos(await tomarVariasFotos()));
   app.querySelectorAll('[data-ver]').forEach((a) => a.addEventListener('click', async (ev) => {
     ev.preventDefault();
     const url = await urlFoto(a.dataset.ver);
