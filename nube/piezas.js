@@ -305,7 +305,8 @@ function vistaNuevaPieza() {
         <label>No. de serie / código<input name="vin" class="mayus" autocomplete="off"></label>
         <label class="ancho">Trabajo a realizar *<textarea name="trabajo" placeholder="Ej. Limpieza profunda, tintura de asas y cambio de cierre"></textarea></label>
         <label class="ancho">Cómo llega (detalles, rayones, faltantes)<textarea name="notas"></textarea></label>
-        <div class="ancho campo-fotos"><span class="etiqueta-campo">Fotos de cómo llega</span>
+        <div class="ancho campo-fotos"><span class="etiqueta-campo">Fotos de ingreso (cómo llega)</span>
+          <span class="tenue chica">La cámara se queda abierta: toma todas las que necesites y toca «Listo».</span>
           <div class="fila"><button type="button" class="boton" id="np-camara">Tomar fotos</button>
             <label class="boton">Elegir de la galería<input type="file" id="np-galeria" accept="image/*" multiple hidden></label></div>
           <div class="miniaturas-nuevas" id="np-fotos"></div></div></section>
@@ -388,7 +389,7 @@ function vistaNuevaPieza() {
       for (const { archivo: a } of fotosNuevas) {
         const b = await reducirImagen(a);
         reducidas.push(b);
-        await guardarFoto(u.id, b, a.name.replace(/\.\w+$/, '') + '.jpg');
+        await guardarFoto(u.id, b, a.name.replace(/\.\w+$/, '') + '.jpg', 'ingreso');
       }
       aviso(navigator.onLine ? 'Pieza registrada.' : 'Pieza guardada en el teléfono. Se sube cuando haya internet.', 'ok');
       // La ventana se abre ya en la ficha (al cambiar de pantalla se cierran las ventanas).
@@ -498,9 +499,17 @@ function vistaPieza(id) {
           ${dato('Recibida', fFecha(u.fecha_ingreso))}${dato('Entrega prometida', fFecha(u.fecha_promesa))}${dato('Terminada', fFecha(u.fecha_terminacion))}${dato('Entregada', fFecha(u.fecha_entrega))}
           ${yo.rol === 'editor' ? '' : `<div><dt>Artesana</dt><dd>${puede('asignar') ? `<select id="s-artesana">${opcionesArtesanas(u.asignado_a)}</select>` : esc(nombrePersona(u.asignado_a)) || 'Sin asignar'}<div class="confirmacion">${estadoConfirmacion(u)}</div>${u.asignado_antes && u.asignado_antes !== u.asignado_a && !u.retiro_visto_en && nombrePersona(u.asignado_antes) ? `<div class="tenue chica">${esc(nombrePersona(u.asignado_antes))} todavía no ve que se le quitó.</div>` : ''}</dd></div>`}
         </dl></section>
-        <section class="panel"><div class="entre"><h2>Fotos (${fotos.length})</h2>
-          ${puede('fotos') && mia ? '<div class="fila"><button type="button" class="boton chico" id="b-camara">Tomar fotos</button><label class="boton chico">Galería<input type="file" id="i-fotos" accept="image/*" multiple hidden></label></div>' : ''}</div>
-          ${fotos.length ? `<div class="galeria">${fotos.map((x) => `<a href="#" data-ver="${x.id}"><img data-foto="${x.id}" alt="Foto"></a>`).join('')}</div>` : '<p class="tenue">Sin fotos.</p>'}
+        <section class="panel"><h2>Fotos (${fotos.length})</h2>
+          ${ETAPAS_FOTO.map(({ e, titulo, vacio }) => {
+            const lista = fotosDeEtapa(id, e);
+            // La artesana solo agrega fotos de avance; ingreso y entrega los suben la oficina y la supervisora.
+            const sube = puede('fotos') && mia && (e === 'avance' || yo.rol !== 'editor');
+            return `<div class="etapa-fotos">
+              <div class="entre"><h3>${titulo} <span class="tenue">(${lista.length})</span></h3>
+                ${sube ? `<div class="fila"><button type="button" class="boton chico" data-camara="${e}">Tomar fotos</button><label class="boton chico">Galería<input type="file" data-galeria="${e}" accept="image/*" multiple hidden></label></div>` : ''}</div>
+              ${lista.length ? `<div class="galeria">${lista.map((x) => `<a href="#" data-ver="${x.id}"><img data-foto="${x.id}" alt="Foto"></a>`).join('')}</div>` : `<p class="tenue chica">${vacio}</p>`}
+            </div>`;
+          }).join('')}
           <p class="tenue chica">Las fotos se guardan privadas en el Drive del negocio.</p></section>
       </div>
       <div>
@@ -524,7 +533,9 @@ function vistaPieza(id) {
   const repintar = () => vistaPieza(id);
   $('#b-mover')?.addEventListener('click', () => moverEstatus(u, repintar));
   $('#b-nota')?.addEventListener('click', () => notaRecepcion(id));
-  $('#b-compartir')?.addEventListener('click', () => compartirAvance(u, avances, fotos));
+  // Al cliente se le mandan primero las de entrega y avance (salen marcadas); las de ingreso quedan al final.
+  $('#b-compartir')?.addEventListener('click', () => compartirAvance(u, avances,
+    ['entrega', 'avance', 'ingreso'].flatMap((e) => fotosDeEtapa(id, e).slice().reverse())));
   $('#b-eliminar')?.addEventListener('click', () => eliminarUnidad(u, fotos.length, avances.length));
   $('#b-editar')?.addEventListener('click', () => editarPieza(u, repintar));
   $('#b-cobro')?.addEventListener('click', () => editarCobro(u, repintar));
@@ -561,16 +572,17 @@ function vistaPieza(id) {
     aviso(u.archivada ? 'Pieza de regreso en el tablero.' : 'Pieza archivada.', 'ok');
     repintar();
   });
-  const guardarFotos = async (archivos) => {
+  const guardarFotos = async (archivos, etapa) => {
     if (!archivos.length) return;
     for (const a of archivos) {
-      try { await guardarFoto(id, await reducirImagen(a), a.name.replace(/\.\w+$/, '') + '.jpg'); } catch (e) { aviso(e.message, 'roja'); }
+      try { await guardarFoto(id, await reducirImagen(a), a.name.replace(/\.\w+$/, '') + '.jpg', etapa); } catch (e) { aviso(e.message, 'roja'); }
     }
-    aviso(navigator.onLine ? `${archivos.length} foto(s) guardada(s); subiendo…` : 'Fotos guardadas en el teléfono. Se suben cuando haya internet.', 'ok');
+    const donde = ETAPAS_FOTO.find((x) => x.e === etapa)?.titulo.toLowerCase() || 'fotos';
+    aviso(navigator.onLine ? `${archivos.length} foto(s) guardada(s) en ${donde}; subiendo…` : `Guardadas en ${donde} en el teléfono. Se suben cuando haya internet.`, 'ok');
     repintar();
   };
-  $('#i-fotos')?.addEventListener('change', (ev) => guardarFotos([...ev.target.files]));
-  $('#b-camara')?.addEventListener('click', async () => guardarFotos(await tomarVariasFotos()));
+  app.querySelectorAll('[data-galeria]').forEach((i) => i.addEventListener('change', (ev) => guardarFotos([...ev.target.files], i.dataset.galeria)));
+  app.querySelectorAll('[data-camara]').forEach((b) => b.addEventListener('click', async () => guardarFotos(await tomarVariasFotos(), b.dataset.camara)));
   app.querySelectorAll('[data-ver]').forEach((a) => a.addEventListener('click', async (ev) => {
     ev.preventDefault();
     const url = await urlFoto(a.dataset.ver);
@@ -1037,7 +1049,7 @@ function dibujarNota(g, n, img) {
 async function crearPdfNota(u) {
   const cb = D.cobros.get(u.id) || {};
   const fotos = [];
-  for (const f of fotosDe(u.id).slice(0, 4)) {
+  for (const f of fotosDeEtapa(u.id, 'ingreso').slice(0, 4)) { // la nota muestra cómo llegó
     const url = await urlFoto(f.id);
     const i = url && (await cargarImagen(url));
     if (i) fotos.push(i);

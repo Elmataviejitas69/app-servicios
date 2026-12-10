@@ -172,3 +172,20 @@ dialog { border-radius: 24px; }
   body:has(#menu:not([hidden])) #menu a.activo::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: .6rem; border-radius: 50%; background: var(--beige); vertical-align: middle; }
 }
 @media print { .tabs, .hoja, .portada-buscar, .portada-recibir { display: none !important; } .portada { color: #000; background: none; } }
+
+/* Apartados de fotos en la ficha: ingreso, avance y entrega */
+.etapa-fotos { margin-top: .9rem; }
+.etapa-fotos + .etapa-fotos { border-top: 1px dashed var(--borde); padding-top: .9rem; }
+.etapa-fotos h3 { margin: 0; color: var(--marca); font-size: .8rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+.etapa-fotos h3 .tenue { color: var(--suave); font-weight: 500; }
+.etapa-fotos .galeria { margin-top: .55rem; }
+.etapa-fotos > p { margin: .35rem 0 0; }
+.campo-fotos > .tenue { display: block; margin: .1rem 0 .45rem; }
+
+/* Teléfonos: el iPhone acerca la pantalla al tocar un campo con letra menor a 16px (y se queda raro);
+   también al tocar dos veces seguidas. Se deja la letra de los campos en 16px y se quita el doble toque.
+   Pellizcar para acercar sigue funcionando. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not(.grande), select, textarea { font-size: max(16px, 1em) !important; }
+  html, body, a, button, label, input, select, textarea, summary { touch-action: manipulation; }
+}

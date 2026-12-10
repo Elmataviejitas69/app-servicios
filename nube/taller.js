@@ -41,6 +41,13 @@ const estatusDe = (u) => D.estatus.get(u.estatus_id);
 const agenciaDe = (u) => D.agencias.get(u.agencia_id);
 const enTaller = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo !== 'entregada';
 const fotosDe = (id) => vivos('fotos').filter((f) => f.unidad_id === id).sort((a, b) => String(a.creado_en).localeCompare(String(b.creado_en)));
+// Apartados de fotos: ingreso (cómo llegó), avance (del trabajo) y entrega. Sin apartado cuenta como avance.
+const ETAPAS_FOTO = [
+  { e: 'ingreso', titulo: 'Fotos de ingreso', vacio: 'Sin fotos de cómo llegó.' },
+  { e: 'avance', titulo: 'Fotos de avance', vacio: 'Todavía sin fotos del trabajo.' },
+  { e: 'entrega', titulo: 'Fotos de entrega', vacio: 'Se toman al entregar la pieza.' },
+];
+const fotosDeEtapa = (id, etapa) => fotosDe(id).filter((f) => (f.etapa || 'avance') === etapa);
 const opcionesAgencias = (sel) => vivos('agencias').filter((a) => a.activa !== false || a.id === sel).sort((a, b) => a.nombre.localeCompare(b.nombre))
   .map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.nombre)}</option>`).join('');
 const opcionesEstatus = (sel, filtro = () => true) => estatusOrdenados().filter((e) => (e.activo !== false || e.id === sel) && filtro(e))
@@ -96,10 +103,9 @@ async function reducirImagen(archivo, max = 1600, calidad = 0.82) {
 
 // Cámara dentro de la app: se queda abierta para tomar varias fotos seguidas y regresa la lista (File[]).
 // La cámara del teléfono (input "capture") solo deja una foto por vez. Si el navegador no da permiso de cámara,
-// se usa esa como respaldo (una foto). Cancelar regresa [] (no guarda nada).
+// se usa esa como respaldo, repitiendo una por una dentro de la misma lista. Cancelar regresa [] (no guarda nada).
 function tomarVariasFotos() {
   return new Promise((listo) => {
-    if (!navigator.mediaDevices?.getUserMedia) return listo(fotoNativa());
     const caja = document.createElement('div');
     caja.className = 'camara';
     caja.innerHTML = `<video playsinline muted autoplay></video><div class="camara-destello"></div>
@@ -146,14 +152,25 @@ function tomarVariasFotos() {
         pintar();
       }
     });
+    // Sin permiso o sin cámara: se usa la del teléfono, una foto por vez, pero sin salir de aquí:
+    // cada foto se suma a la lista y se puede tomar otra hasta tocar «Listo». Necesita un toque para abrirse.
+    const respaldo = () => {
+      caja.innerHTML = `<div class="camara-arriba"><button type="button" class="boton" data-cancelar>Cancelar</button><span class="camara-cuenta">0 fotos</span></div>
+        <div class="camara-error"><p>No se pudo abrir la cámara dentro de la app (revisa el permiso de cámara en el candado o en los ajustes del teléfono).
+          Puedes usar la cámara del teléfono: toma una foto, regresa aquí y toma la siguiente.</p>
+          <button type="button" class="boton primario" data-nativa>Tomar foto con la cámara del teléfono</button></div>
+        <div class="camara-tiras"></div>
+        <div class="camara-abajo"><span></span><span></span><button type="button" class="boton primario" data-listo disabled>Listo</button></div>`;
+      caja.querySelector('[data-nativa]').onclick = async (e) => {
+        for (const archivo of await fotoNativa()) fotos.push({ archivo, url: URL.createObjectURL(archivo) });
+        if (fotos.length) e.target.textContent = 'Tomar otra foto';
+        pintar();
+      };
+    };
+    if (!navigator.mediaDevices?.getUserMedia) return respaldo();
     navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } })
       .then((s) => { flujo = s; video.srcObject = s; })
-      .catch(() => {
-        // Sin permiso o sin cámara: se ofrece la del teléfono (una foto por vez). Necesita un toque para abrirse.
-        caja.innerHTML = `<div class="camara-error"><p>No se pudo abrir la cámara dentro de la app. Revisa que la app tenga permiso de usar la cámara (en el candado o en los ajustes del teléfono).</p>
-          <button type="button" class="boton primario" data-nativa>Usar la cámara del teléfono (una foto)</button> <button type="button" class="boton" data-cancelar>Cancelar</button></div>`;
-        caja.querySelector('[data-nativa]').onclick = async () => cerrar(await fotoNativa());
-      });
+      .catch(respaldo);
   });
 }
 function fotoNativa() {
