@@ -499,9 +499,10 @@ async function pintarUsuarios() {
           <td>${u.dos_pasos ? '<span class="pastilla si">Activa</span>' : ROLES_DOS_PASOS.includes(u.rol) ? '<span class="pastilla pend">La activa al entrar</span>' : '<span class="tenue chica">No la necesita</span>'}</td>
           <td>${u.activo ? '<span class="pastilla si">Activo</span>' : '<span class="pastilla venc">Desactivado</span>'}</td>
           <td class="derecha">${u.yo ? '' : `
-            ${u.activo && !u.ultimo_acceso ? '<button class="boton chico reenviar">Reenviar correo</button>' : ''}
+            ${u.activo ? '<button class="boton chico reenviar">Reenviar invitación</button>' : ''}
             ${u.dos_pasos ? '<button class="boton chico quitar-dos">Quitar dos pasos</button>' : ''}
-            <button class="boton chico ${u.activo ? 'peligro' : ''} activo">${u.activo ? 'Desactivar' : 'Activar'}</button>`}</td>
+            <button class="boton chico ${u.activo ? 'peligro' : ''} activo">${u.activo ? 'Desactivar' : 'Activar'}</button>
+            <button class="boton chico peligro eliminar">Eliminar</button>`}</td>
         </tr>`).join('')}</tbody>
     </table></div>`;
 
@@ -542,19 +543,57 @@ async function pintarUsuarios() {
     });
     tr.querySelector('.reenviar')?.addEventListener('click', async () => {
       try {
-        await funcion('admin-usuarios', { accion: 'reenviar', id });
-        aviso(`Se reenvió el correo a ${u.correo}.`, 'ok');
+        const r = await funcion('admin-usuarios', { accion: 'reenviar', id });
+        aviso(r.tipo === 'invitacion' ? `Se reenvió la invitación a ${u.correo}.`
+          : `Se mandó a ${u.correo} un correo para crear su contraseña (ya había usado la invitación).`, 'ok');
+        pintarBitacora();
       } catch (err) { aviso(err.message, 'roja'); }
     });
+    tr.querySelector('.eliminar')?.addEventListener('click', () => eliminarUsuario(u, lista));
   });
 }
 
+// Eliminar usuario: su acceso se borra; sus piezas en proceso pasan a otra persona o quedan sin asignar
+// (para dárselas después a la nueva). Su historial y lo que ya terminó se quedan con su nombre.
+function eliminarUsuario(u, lista) {
+  const nombre = u.nombre || u.correo;
+  const enProceso = vivos('unidades').filter((x) => x.asignado_a === u.id && !x.archivada
+    && !['bunker', 'lista', 'entregada'].includes(D.estatus.get(x.estatus_id)?.tipo)).length;
+  const destinos = lista.filter((x) => x.id !== u.id && x.activo && x.rol !== 'lector')
+    .map((x) => `<option value="${esc(x.id)}">${esc(x.nombre || x.correo)} (${esc(ROL_TXT[x.rol] || x.rol)})</option>`).join('');
+  const m = abrirModal(`<h2>Eliminar a ${esc(nombre)}</h2>
+    <p>Ya no podrá entrar a la app. <b>No se borra nada de lo que hizo</b>: su historial y las piezas que ya terminó o se entregaron se quedan con su nombre.</p>
+    ${enProceso ? `<label class="separa"><span>Tiene <b>${enProceso} pieza${enProceso === 1 ? '' : 's'} en proceso</b>. Pásalas a:</span>
+      <select id="eu-pasar"><option value="">— Dejarlas sin asignar (para dárselas a alguien nuevo) —</option>${destinos}</select></label>
+      <p class="tenue chica">Si va a entrar una chica nueva, puedes darla de alta primero y elegirla aquí, o dejarlas sin asignar y asignárselas después.</p>`
+      : '<p class="tenue">No tiene piezas en proceso.</p>'}
+    <p class="tenue chica">Si regresa, la puedes volver a dar de alta con su correo.</p>
+    <div class="fila fin separa"><button type="button" class="boton" id="eu-no">Cancelar</button>
+      <button type="button" class="boton primario" id="eu-si" style="background:#9b2c2c;border-color:#9b2c2c">Eliminar usuario</button></div>`);
+  $('#eu-no', m).onclick = cerrarModal;
+  $('#eu-si', m).onclick = async (ev) => {
+    if (!navigator.onLine) return aviso('Eliminar un usuario necesita internet.', 'roja');
+    const pasar = $('#eu-pasar', m)?.value || null;
+    ev.target.disabled = true; ev.target.textContent = 'Eliminando…';
+    try {
+      await sincronizar(); // primero sube lo pendiente (por si se acaba de asignar algo)
+      const r = await funcion('admin-usuarios', { accion: 'eliminar_usuario', id: u.id, pasar_a: pasar });
+      await sincronizar(); await cargarEquipo();
+      cerrarModal();
+      const destino = pasar ? (lista.find((x) => x.id === pasar)?.nombre || 'la persona elegida') : null;
+      aviso(`${nombre} quedó eliminada.${r.piezas ? ` ${r.piezas} pieza${r.piezas === 1 ? '' : 's'} ${destino ? `pasaron a ${destino}` : 'quedaron sin asignar'}.` : ''}`, 'ok');
+      pintarUsuarios(); pintarBitacora();
+    } catch (err) { aviso(err.message, 'roja'); ev.target.disabled = false; ev.target.textContent = 'Eliminar usuario'; }
+  };
+}
+
 const NOMBRE_TABLA = { unidades: 'Unidad', historial: 'Avance', facturas: 'Facturación', fotos: 'Foto', perfiles: 'Usuario', piezas: 'Pieza', tickets: 'Compra', ordenes: 'Particular', agencias: 'Agencia', estatus: 'Estatus', config: 'Configuración', google: 'Google Drive' };
-const NOMBRE_ACCION = { INSERT: 'Alta', UPDATE: 'Cambio', DELETE: 'Eliminado', BORRADO: 'Borrado', AUTORIZAR: 'Autorización', DOS_PASOS: 'Quitó dos pasos' };
+const NOMBRE_ACCION = { INSERT: 'Alta', UPDATE: 'Cambio', DELETE: 'Eliminado', BORRADO: 'Borrado', AUTORIZAR: 'Autorización', DOS_PASOS: 'Quitó dos pasos', ELIMINAR_USUARIO: 'Usuario eliminado' };
 const IGNORAR = new Set(['version', 'actualizado_en', 'actualizado_por', 'creado_en', 'creado_por']);
 function cambios(a) {
   if (a.accion === 'AUTORIZAR') return `Cuenta: ${esc(a.despues?.cuenta_google || '—')}`;
   if (a.accion === 'DOS_PASOS') return `De: ${esc(a.despues?.de || '—')}`;
+  if (a.accion === 'ELIMINAR_USUARIO') return `De: ${esc(a.despues?.de || '—')} · piezas pasadas: ${esc(String(a.despues?.piezas_pasadas ?? 0))}`;
   if (!a.antes || !a.despues) {
     const f = a.despues || a.antes || {};
     return esc(f.folio || f.placa || f.correo || f.comentario || f.nombre || f.descripcion || '');
