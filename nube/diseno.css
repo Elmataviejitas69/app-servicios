@@ -182,10 +182,25 @@ dialog { border-radius: 24px; }
 .etapa-fotos > p { margin: .35rem 0 0; }
 .campo-fotos > .tenue { display: block; margin: .1rem 0 .45rem; }
 
-/* Teléfonos: el iPhone acerca la pantalla al tocar un campo con letra menor a 16px (y se queda raro);
-   también al tocar dos veces seguidas. Se deja la letra de los campos en 16px y se quita el doble toque.
-   Pellizcar para acercar sigue funcionando. */
-@media (pointer: coarse) {
+/* Celulares y tablets (pantalla táctil, de cualquier ancho): con letra menor a 16px el teléfono acerca la
+   pantalla al tocar un campo, y el doble toque también la acercaba. Los campos van a 16px y se quita el doble toque.
+   El zoom con dos dedos se bloquea desde nube.js (salvo en "Sitio de escritorio"). */
+html { touch-action: manipulation; }
+@media (max-width: 860px), (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not(.grande), select, textarea { font-size: max(16px, 1em) !important; }
   html, body, a, button, label, input, select, textarea, summary { touch-action: manipulation; }
 }
+
+/* Aviso cuando el navegador está en "Sitio de escritorio" (ver nube.js). */
+.aviso-escritorio { margin: .6rem; font-size: 1rem; }
+.aviso-escritorio button { margin-left: .5rem; }
+
+/* Barra de abajo: se esconde al bajar con el dedo, al escribir y con una ventana abierta (clase puesta en nube.js);
+   entonces la barra de guardar y los avisos bajan a su lugar para que nada quede tapado. */
+@media (max-width: 860px) {
+  .tabs { transition: transform .22s ease, opacity .22s ease; }
+  body.tabs-escondida .tabs { transform: translateY(calc(100% + 30px + env(safe-area-inset-bottom))); opacity: 0; pointer-events: none; }
+  body.tabs-escondida:has(#tabs:not([hidden])) .barra-guardar { bottom: 0; }
+  body.tabs-escondida:has(#tabs:not([hidden])) .alerta.flotante, body.tabs-escondida:has(#tabs:not([hidden])) #aviso { bottom: calc(1.2rem + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) { .tabs { transition: none; } }

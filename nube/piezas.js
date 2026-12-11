@@ -461,9 +461,22 @@ function renglonHistorial(h) {
     ${h.creado_en && !h._pendiente ? `<div class="tenue chica">Registrado ${esc(horaRegistro(h.creado_en))}</div>` : ''}</li>`;
 }
 
+let piezaBuscada = null; // pieza que se fue a buscar al servidor (solo una vez por visita)
 function vistaPieza(id) {
   const u = D.unidades.get(id);
-  if (!u || u.borrado) { app.innerHTML = `<div class="panel vacio">${yo.rol === 'editor' ? 'Esta pieza no está asignada a ti.' : 'La pieza no existe en este teléfono.'} <a href="#/">Regresar</a></div>`; return; }
+  if (!u || u.borrado) {
+    // Recién asignada (se tocó el aviso): puede que aún no baje al teléfono. Se sincroniza una vez y se vuelve a buscar;
+    // si el servidor no la manda (no es tuya o se borró), sale el mensaje. Los permisos los pone el servidor.
+    if (!u && navigator.onLine && piezaBuscada !== id) {
+      piezaBuscada = id;
+      app.innerHTML = '<p class="tenue">Buscando la pieza…</p>';
+      sincronizar().catch(() => {}).finally(() => { if (location.hash === '#/pieza/' + id) navegar(); });
+      return () => vistaPieza(id);
+    }
+    app.innerHTML = `<div class="panel vacio">${yo.rol === 'editor' ? 'Esta pieza no está asignada a ti.' : 'La pieza no existe en este teléfono.'} <a href="#/">Regresar</a></div>`;
+    return () => vistaPieza(id);
+  }
+  piezaBuscada = null;
   const est = estatusDe(u);
   const cb = puede('cliente') ? D.cobros.get(id) : null; // supervisora: solo nombre/teléfono/correo (sin dinero)
   const admin = puede('editar');

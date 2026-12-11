@@ -621,6 +621,61 @@ window.addEventListener('hashchange', () => {
   navegar();
   if (!sinMovimiento.matches && app.animate) app.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'ease-out' });
 });
+// Pantalla fija (sin zoom) en celulares y tablets. Pero si el navegador está en "Sitio de escritorio"
+// (pasa en tablets Android), la página se dibuja más ancha que la pantalla: fijarla la cortaría a la derecha,
+// así que en ese caso se deja el zoom libre y se avisa cómo quitar ese modo. (Igual que en la app de MS.)
+(() => {
+  if (!(navigator.maxTouchPoints > 0)) return; // computadora con mouse: nada cambia
+  const vertical = matchMedia('(orientation: portrait)').matches;
+  const anchoPantalla = vertical ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+  // Dos señales: la página es más ancha que la pantalla, o una tablet Android que se presenta como computadora Linux.
+  const comoPC = /X11|Linux x86_64/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+  const modoEscritorio = document.documentElement.clientWidth > anchoPantalla + 20 || comoPC;
+  if (!modoEscritorio) {
+    const meta = document.querySelector('meta[name=viewport]');
+    meta.content = meta.content.replace('initial-scale=1,', 'initial-scale=1, maximum-scale=1, user-scalable=no,');
+    // El iPhone ignora "user-scalable=no", así que el pellizco se bloquea aquí.
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
+    return;
+  }
+  const a = document.createElement('div');
+  a.className = 'alerta aviso-escritorio';
+  a.innerHTML = '<b>El navegador está en "Sitio de escritorio"</b> y por eso la app se ve chica, cortada o con zoom. ' +
+    'Abre el menú del navegador (⋮ o ☰), quita la palomita de <b>"Sitio de escritorio"</b> (puede decir <b>"Versión de escritorio"</b> o <b>"Modo escritorio"</b>) y vuelve a abrir la app. ' +
+    '<button type="button" class="boton chico">Entendido</button>';
+  a.querySelector('button').onclick = () => a.remove();
+  document.querySelector('header').after(a);
+})();
+// Celular: al abrir el teclado, el campo tocado se acomoda a media pantalla (no queda debajo del teclado).
+if (matchMedia('(pointer: coarse)').matches) {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (!t.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=date]), textarea')) return;
+    setTimeout(() => { if (document.activeElement === t) t.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 350);
+  });
+}
+// Barra de abajo (celular): se esconde al bajar con el dedo y vuelve al subir un poco. También se esconde mientras
+// se escribe en un campo (teclado abierto), con una ventana abierta o con la cámara, y regresa al terminar.
+(() => {
+  const cuerpo = document.body;
+  let ultimaY = window.scrollY, porBajar = false;
+  const CAMPO = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]):not([type=range]), textarea, select, [contenteditable="true"]';
+  const escribiendo = () => !!document.activeElement?.matches?.(CAMPO);
+  const conTeclado = () => { const v = window.visualViewport; return !!v && v.scale <= 1.01 && v.height < window.innerHeight * 0.75; };
+  const conVentana = () => !!document.querySelector('dialog[open]') || cuerpo.classList.contains('con-camara');
+  const aplicar = () => cuerpo.classList.toggle('tabs-escondida', porBajar || escribiendo() || conTeclado() || conVentana());
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY, d = y - ultimaY;
+    if (y < 40) { porBajar = false; ultimaY = y; } else if (Math.abs(d) > 10) { porBajar = d > 0; ultimaY = y; }
+    aplicar();
+  }, { passive: true });
+  document.addEventListener('focusin', aplicar);
+  document.addEventListener('focusout', () => setTimeout(aplicar, 150));
+  window.visualViewport?.addEventListener('resize', aplicar);
+  new MutationObserver(aplicar).observe(cuerpo, { subtree: true, attributes: true, attributeFilter: ['open'] });
+  new MutationObserver(aplicar).observe(cuerpo, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('hashchange', () => { porBajar = false; ultimaY = 0; aplicar(); });
+})();
 // Botón de Excel (aparece en varias pantallas).
 app.addEventListener('click', (e) => {
   const b = e.target.closest('[data-excel]');

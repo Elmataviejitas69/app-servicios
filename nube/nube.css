@@ -26,15 +26,26 @@ td .boton + .boton { margin-left: .3rem; }
 #modal .foto-grande { display: block; max-width: 100%; max-height: calc(100vh - 6rem); margin: 0 auto; border-radius: 8px; }
 .galeria a { display: block; }
 .miniatura.sin { display: flex; align-items: center; justify-content: center; }
-@media (max-width: 860px) {
+/* Tablets y pantallas medianas (el menú va arriba, no a un lado): las opciones no caben junto al nombre del negocio
+   y «Cerrar sesión», así que el menú baja a su propio renglón y se desliza de lado si aún no cabe. El nombre del
+   negocio y el del usuario se cortan con «…» para que «Cerrar sesión» nunca se salga por la derecha. */
+@media (max-width: 1179px) {
   .barra { flex-wrap: wrap; }
-  #menu { order: 5; flex-basis: 100%; overflow-x: auto; }
+  #menu { order: 5; flex-basis: 100%; min-width: 0; overflow-x: auto; }
+  #menu a { white-space: nowrap; }
+  .barra .marca { flex: 1 1 0; min-width: 0; }
+  .barra .espacio { flex: 0 0 0; }
+  .barra .marca span { overflow: hidden; text-overflow: ellipsis; }
+  .barra .quien { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #salir, .sync { flex: none; }
+}
+@media (max-width: 860px) {
   #salir { padding: .2rem .5rem; }
 }
 
 /* Configuración y particulares */
-.lista-est { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
-.lista-est li { display: flex; align-items: center; gap: .5rem; padding: .4rem .6rem; border: 1px solid var(--borde); border-radius: 8px; background: #fff; }
+.lista-est { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+.lista-est li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .4rem .6rem; border: 1px solid var(--borde); border-radius: 8px; background: #fff; }
 .lista-est li > :first-child { flex: 1; }
 .gas-o { text-align: center; }
 .medidor-o { width: 100%; max-width: 240px; color: #151515; }
