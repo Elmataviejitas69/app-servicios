@@ -118,3 +118,8 @@ body.con-camara { overflow: hidden; }
 .miniaturas-nuevas { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .miniaturas-nuevas button { border-color: var(--borde, #ddd); }
 .miniaturas-nuevas span.tenue { position: static; width: auto; height: auto; background: none; color: inherit; border-radius: 0; }
+
+/* Administración: botones de cada usuario en fila, con espacio (antes se enciman al bajar de renglón). */
+.botones-usuario { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: flex-end; }
+.botones-usuario .boton { white-space: nowrap; margin: 0; }
+.boton.enviada { color: #2e6b3a; border-color: #b9d8bf; background: #eef7f0; opacity: 1; }

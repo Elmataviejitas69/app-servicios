@@ -498,11 +498,11 @@ async function pintarUsuarios() {
           <td>${u.ultimo_acceso ? fechaHora(u.ultimo_acceso) : '<span class="pastilla pend">No ha entrado</span>'}</td>
           <td>${u.dos_pasos ? '<span class="pastilla si">Activa</span>' : ROLES_DOS_PASOS.includes(u.rol) ? '<span class="pastilla pend">La activa al entrar</span>' : '<span class="tenue chica">No la necesita</span>'}</td>
           <td>${u.activo ? '<span class="pastilla si">Activo</span>' : '<span class="pastilla venc">Desactivado</span>'}</td>
-          <td class="derecha">${u.yo ? '' : `
+          <td class="derecha">${u.yo ? '' : `<div class="botones-usuario">
             ${u.activo ? '<button class="boton chico reenviar">Reenviar invitación</button>' : ''}
             ${u.dos_pasos ? '<button class="boton chico quitar-dos">Quitar dos pasos</button>' : ''}
             <button class="boton chico ${u.activo ? 'peligro' : ''} activo">${u.activo ? 'Desactivar' : 'Activar'}</button>
-            <button class="boton chico peligro eliminar">Eliminar</button>`}</td>
+            <button class="boton chico peligro eliminar">Eliminar</button></div>`}</td>
         </tr>`).join('')}</tbody>
     </table></div>`;
 
@@ -541,13 +541,18 @@ async function pintarUsuarios() {
         pintarUsuarios(); pintarBitacora();
       } catch (err) { aviso(err.message, 'roja'); }
     });
-    tr.querySelector('.reenviar')?.addEventListener('click', async () => {
+    tr.querySelector('.reenviar')?.addEventListener('click', async (ev) => {
+      const b = ev.currentTarget;
+      if (b.disabled) return;
+      b.disabled = true; b.textContent = 'Enviando…';
       try {
         const r = await funcion('admin-usuarios', { accion: 'reenviar', id });
+        // El botón mismo dice que ya se mandó y se queda bloqueado 1 minuto (para no mandarla varias veces).
+        b.textContent = '✓ Enviada'; b.classList.add('enviada');
+        setTimeout(() => { b.disabled = false; b.textContent = 'Reenviar invitación'; b.classList.remove('enviada'); }, 60000);
         aviso(r.tipo === 'invitacion' ? `Se reenvió la invitación a ${u.correo}.`
           : `Se mandó a ${u.correo} un correo para crear su contraseña (ya había usado la invitación).`, 'ok');
-        pintarBitacora();
-      } catch (err) { aviso(err.message, 'roja'); }
+      } catch (err) { b.disabled = false; b.textContent = 'Reenviar invitación'; aviso(err.message, 'roja'); }
     });
     tr.querySelector('.eliminar')?.addEventListener('click', () => eliminarUsuario(u, lista));
   });
