@@ -67,7 +67,10 @@ async function pintarPanelAvisos(caja) {
   if (!caja || !RECIBE_AVISOS.includes(yo?.rol)) return;
   if (Number(localStorage.getItem(CLAVE_OCULTAR_AVISOS()) || 0) > Date.now()) return;
   const estado = await estadoAvisos();
-  const para = yo.rol === 'editor' ? 'cuando te asignen una pieza nueva' : 'cuando una artesana confirme que recibió una pieza';
+  const para = yo.rol === 'editor' ? 'cuando te asignen una pieza nueva'
+    : yo.rol === 'lector' ? 'cuando una pieza pase control de calidad y esté lista para entregar'
+    : yo.rol === 'supervisora' ? 'cuando una artesana confirme que recibió una pieza o termine una'
+    : 'cuando una artesana confirme que recibió una pieza';
   const textos = {
     apagado: `<b>Activa los avisos en este teléfono</b> para que te llegue una notificación ${para}, aunque la app esté cerrada.`,
     instalar: '<b>Para recibir avisos en iPhone</b>, primero agrega la app a tu pantalla de inicio: toca <b>Compartir</b> y luego <b>«Agregar a inicio»</b>. Después ábrela desde ese icono y aquí te saldrá el botón para activarlos.',

@@ -299,7 +299,7 @@ function pintarBarra(perfil) {
   menu.innerHTML = perfil ? [
     ['#/', 'tablero', perfil.rol === 'editor' ? 'Mis trabajos' : 'Tablero'], ['#/piezas', 'piezas', 'Piezas'],
     ['#/terminadas', 'terminadas', perfil.rol === 'editor' ? 'Mis terminadas' : 'Terminadas'],
-    ...(perfil.rol === 'supervisora' ? [['#/notificaciones', 'notificaciones', 'Notificaciones']] : []),
+    ...(['supervisora', 'lector'].includes(perfil.rol) ? [['#/notificaciones', 'notificaciones', 'Notificaciones']] : []),
     ...(['admin', 'lector'].includes(perfil.rol) ? [['#/cobros', 'cobros', 'Por cobrar'], ['#/entregadas', 'entregadas', 'Entregadas'], ['#/compras', 'compras', 'Compras']] : []),
     ...(perfil.rol === 'admin' ? [['#/config', 'config', 'Configuración'], ['#/admin', 'admin', 'Administración']] : []),
     ['#/perfil', 'perfil', 'Mi perfil'],
@@ -724,7 +724,7 @@ function navegar() {
     [/^\/config$/, () => (yo.rol === 'admin' ? vistaConfig() : (location.hash = '#/')), 'config'],
     [/^\/admin$/, () => (yo.rol === 'admin' ? pantallaAdmin() : (location.hash = '#/')), 'admin'],
     [/^\/perfil$/, () => vistaPerfil(), 'perfil'],
-    [/^\/notificaciones$/, () => (yo.rol === 'supervisora' ? vistaNotificaciones() : (location.hash = '#/')), 'notificaciones'],
+    [/^\/notificaciones$/, () => (['supervisora', 'lector'].includes(yo.rol) ? vistaNotificaciones() : (location.hash = '#/')), 'notificaciones'],
   ];
   cerrarModal();
   for (const [re, fn, menu] of rutas) {

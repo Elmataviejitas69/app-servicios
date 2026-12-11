@@ -446,6 +446,7 @@ const horaRegistro = (iso) => (iso ? new Date(iso).toLocaleString('es-MX', { day
 const tituloHistorial = (h) => (!h.estatus_id && h.estatus_nombre === 'Enterada' ? '✓ Enterada'
   : !h.estatus_id && h.estatus_nombre === 'Retirada' ? '✓ Supo que ya no es suya'
   : !h.estatus_id && h.estatus_nombre === 'Calidad enterada' ? '✓ Supervisora enterada (revisar calidad)'
+  : !h.estatus_id && h.estatus_nombre === 'Entrega enterada' ? '✓ Recepción enterada (lista para entregar)'
   : !h.estatus_id && h.estatus_nombre === 'Urgencia' ? '⚠ Urgencia'
   : D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota');
 const quienHistorial = (h) => (!h.creado_por ? '' : h.creado_por === yo.id ? 'tú' : yo.rol === 'editor' ? '' : nombrePersona(h.creado_por));
@@ -684,7 +685,7 @@ function liquidar(u, alTerminar) {
 
 // ================= TERMINADAS =================
 // Piezas que las artesanas ya acabaron (estatus de tipo 'bunker': «Control de calidad (terminada)»; el nombre interno
-// 'bunker' se quedó así). La oficina las "recoge" (pasan a Lista para entregar) y luego se entregan al cliente.
+// 'bunker' se quedó así). La supervisora (o la dueña) aprueba la calidad (pasan a Lista para entregar) y luego se entregan.
 const enTerminadas = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo === 'bunker';
 const enListas = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo === 'lista';
 function fechaTerminada(u) {
@@ -696,7 +697,7 @@ function vistaTerminadas() {
   const artesana = yo.rol === 'editor';
   const terminada = estatusOrdenados().find((e) => e.tipo === 'bunker');
   const lista = estatusOrdenados().find((e) => e.tipo === 'lista' && e.activo !== false);
-  const recoge = !artesana && !!lista;
+  const aprueba = ['supervisora', 'admin'].includes(yo.rol) && !!lista; // recepción ya no recoge: espera la aprobación
   const hace = (f) => { const n = f ? dias(f, hoyISO()) : null; return n == null ? '' : n === 0 ? 'hoy' : n === 1 ? 'hace 1 día' : `hace ${n} días`; };
   const piezas = vivos('unidades').filter(esMiaArtesana).filter(enTerminadas).map((u) => ({ u, desde: fechaTerminada(u) }))
     .sort((a, b) => String(a.desde || '').localeCompare(String(b.desde || '')));
@@ -708,82 +709,87 @@ function vistaTerminadas() {
   const orden = [...grupos.keys()].sort((a, b) => nombre(a).localeCompare(nombre(b)));
   const fila = ({ u, desde }) => `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '—')}</td><td>${vehiculo(u)}</td><td>${esc((u.trabajo || '').slice(0, 60))}</td>
       <td>${desde ? fFecha(desde) : ''} <span class="tenue chica">${hace(desde)}</span></td><td>${fFecha(u.fecha_promesa)} ${u.urgente ? '<span class="dias dias-amarillo">Urgente</span>' : ''}</td>
-      ${recoge ? `<td class="derecha"><button class="boton chico primario" data-recoger="${u.id}">Recoger</button></td>` : ''}</tr>`;
+      ${artesana ? '' : `<td class="derecha">${aprueba ? `<button class="boton chico primario" data-aprobar="${u.id}">Aprobar calidad</button>` : '<span class="pastilla pend">Esperando revisión de calidad</span>'}</td>`}</tr>`;
   const filaLista = (u) => `<tr class="clic" data-id="${u.id}"><td class="mono">${esc(u.folio || '—')}</td><td>${vehiculo(u)}</td>
       ${artesana ? '' : `<td>${esc(nombrePersona(u.asignado_a))}</td>`}<td>${fFecha(fechaTerminada(u))}</td><td>${fFecha(u.fecha_promesa)}</td></tr>`;
   app.innerHTML = `<div id="terminadas"><div class="entre"><h1>${artesana ? 'Mis terminadas' : 'Piezas terminadas'} <span class="tenue">(${piezas.length})</span></h1></div>
     <p class="tenue">${artesana
-      ? `Las piezas que ya acabaste. Cuando termines una, ponle el estatus <b>${esc(terminada?.nombre || 'de terminada')}</b> y aparece aquí. La oficina la recoge cuando va a entregarse.`
-      : `Piezas que las artesanas ya acabaron, listas para revisarse. ${recoge ? `Al <b>recogerla</b> pasa a «${esc(lista.nombre)}».` : ''}`}</p>
+      ? `Las piezas que ya acabaste. Cuando termines una, ponle el estatus <b>${esc(terminada?.nombre || 'de terminada')}</b> y aparece aquí. La supervisora revisa la calidad y la aprueba para entregarse.`
+      : aprueba ? `Piezas que las artesanas ya acabaron. Revisa la calidad y toca <b>Aprobar calidad</b>: pasa a «${esc(lista?.nombre || 'Lista para entregar')}» y a recepción le llega el aviso.`
+      : 'Piezas que las artesanas ya acabaron y esperan que la supervisora revise la calidad. Cuando la apruebe te llega el aviso y aparecen abajo, listas para entregar.'}</p>
     ${!terminada ? '<div class="alerta">No hay un estatus de tipo «Terminada por la artesana». ' + (yo.rol === 'admin' ? 'Créalo en Configuración → Estatus.' : 'Pídele a la dueña que lo cree.') + '</div>' : ''}
     ${!piezas.length ? `<div class="panel vacio separa">${artesana ? 'Todavía no tienes piezas terminadas.' : 'No hay piezas terminadas por recoger.'}</div>` : orden.map((k) => `
       ${artesana ? '' : `<h2 class="separa">${esc(nombre(k))} <span class="tenue">· ${grupos.get(k).length}</span></h2>`}
-      <div class="tabla-caja"><table><thead><tr><th>Folio</th><th>Pieza</th><th>Trabajo</th><th>Terminada</th><th>Entrega</th>${recoge ? '<th></th>' : ''}</tr></thead>
+      <div class="tabla-caja"><table><thead><tr><th>Folio</th><th>Pieza</th><th>Trabajo</th><th>Terminada</th><th>Entrega</th>${artesana ? '' : '<th></th>'}</tr></thead>
       <tbody>${grupos.get(k).map(fila).join('')}</tbody></table></div>`).join('')}
     ${listas.length ? `<h2 class="separa">${esc(lista?.nombre || 'Listas para entregar')} <span class="tenue">· ${listas.length}</span></h2>
-      <p class="tenue chica">Ya las recogió la oficina; esperan a que el cliente pase por ellas.</p>
+      <p class="tenue chica">Ya pasaron control de calidad; esperan a que el cliente pase por ellas.</p>
       <div class="tabla-caja"><table><thead><tr><th>Folio</th><th>Pieza</th>${artesana ? '' : '<th>Artesana</th>'}<th>Terminada</th><th>Entrega</th></tr></thead>
       <tbody>${listas.map(filaLista).join('')}</tbody></table></div>` : ''}</div>`;
   $('#terminadas').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-recoger]');
-    if (b) { e.stopPropagation(); return recogerTerminada(D.unidades.get(b.dataset.recoger), lista); }
+    const b = e.target.closest('[data-aprobar]');
+    if (b) { e.stopPropagation(); return aprobarCalidad(D.unidades.get(b.dataset.aprobar), vistaTerminadas); }
     const tr = e.target.closest('tr[data-id]');
     if (tr) location.hash = `#/pieza/${tr.dataset.id}`;
   });
   return vistaTerminadas;
 }
-function recogerTerminada(u, lista) {
-  if (!u || !lista) return;
-  const m = abrirModal(`<h2>Recoger pieza terminada</h2>
-    <p><b class="mono">${esc(u.folio || 'Sin folio')}</b> · ${vehiculo(u)}${u.asignado_a ? ` · de <b>${esc(nombrePersona(u.asignado_a))}</b>` : ''}</p>
-    <p>Pasa a ${etiquetaEstatus(lista)}. Queda anotado en el historial.</p>
-    <label class="separa">Nota (opcional)<input id="r-nota" placeholder="Ej. Revisada, sin detalles"></label>
-    <div class="fila fin separa"><button type="button" class="boton" data-cancelar>Cancelar</button><button type="button" class="boton primario" id="r-si">Sí, recoger</button></div>`);
-  $('[data-cancelar]', m).onclick = cerrarModal;
-  $('#r-si', m).onclick = async () => {
-    $('#r-si', m).disabled = true;
-    try {
-      const nota = $('#r-nota', m).value.trim();
-      await registrarAvance(u, lista.id, hoyISO(), 'Recogida (terminada)' + (nota ? ': ' + nota : ''));
-      cerrarModal();
-      aviso(navigator.onLine ? 'Recogida: ya está lista para entregar.' : 'Guardado en el teléfono. Se sube cuando haya internet.', 'ok');
-      vistaTerminadas();
-    } catch (e) { aviso(e.message, 'roja'); $('#r-si', m).disabled = false; }
-  };
-}
 
-// ================= NOTIFICACIONES (supervisora) =================
-// Lo mismo que le llega como aviso al teléfono, pero dentro de la app: las piezas que las artesanas pusieron
-// «terminada», para revisar la calidad. Sale aunque el aviso del teléfono no llegue.
-// · «Enterada»: la supervisora la acepta; queda en el historial de la pieza («Calidad enterada»), así la dueña lo ve.
-// · Deslizar a la izquierda: la borra de su lista (solo ya enterada). A la derecha: la fija arriba (otra vez: la suelta).
-//   Borradas y fijadas se guardan en este teléfono (no cambian nada de la pieza).
+// ================= NOTIFICACIONES (supervisora y recepción) =================
+// Lo mismo que les llega como aviso al teléfono, pero dentro de la app (sale aunque el aviso no llegue):
+// · Supervisora: piezas que las artesanas pusieron «terminada» → revisa y toca «Aprobar calidad» (pasa a «Lista para entregar»).
+// · Recepción: piezas que la supervisora aprobó → ya se pueden entregar.
+// Un solo toque por persona: la supervisora toca «Aprobar calidad» (aquí o en Piezas terminadas); recepción toca
+// «Estoy enterada» (queda en el historial de la pieza, así la dueña lo ve). Lo ya hecho se pone gris y se quita solo
+// a los 3 días. Deslizar (opcional): izquierda = borrar de su lista (ya hecha); derecha = fijar arriba.
+// Borradas y fijadas se guardan en este teléfono.
+const AVISOS_ROL = {
+  supervisora: { tipo: 'bunker', de: ['editor'], confirma: false, marca: 'Calidad enterada', nota: 'La supervisora recibió el aviso para revisar la calidad',
+    intro: 'Bolsas y zapatos que las artesanas marcaron como terminados. Revisa la pieza y, si está bien, toca <b>Aprobar calidad</b> (aquí o en Piezas terminadas): pasa a «Lista para entregar» y a recepción le llega el aviso.',
+    verbo: 'terminó', vacio: 'Todavía no hay piezas terminadas por las artesanas.' },
+  lector: { tipo: 'lista', de: ['supervisora', 'admin'], marca: 'Entrega enterada', nota: 'Recepción vio que ya está lista para entregar',
+    intro: 'Bolsas y zapatos que ya pasaron control de calidad (la supervisora los aprobó) y están listos para entregar. Toca <b>Estoy enterada</b> para confirmar que ya los viste.',
+    verbo: 'aprobó la calidad de', vacio: 'Todavía no hay piezas aprobadas para entregar.' },
+};
+const confAvisos = () => AVISOS_ROL[yo?.rol];
 const claveAvisos = (q) => `avisos-${q}-${yo?.id || ''}`;
 const leerSet = (q) => { try { return new Set(JSON.parse(localStorage.getItem(claveAvisos(q)) || '[]')); } catch { return new Set(); } };
 const guardarSet = (q, s) => localStorage.setItem(claveAvisos(q), JSON.stringify([...s].slice(-500)));
-function calidadEnterada(h) {
-  return vivos('historial').some((x) => x.unidad_id === h.unidad_id && !x.estatus_id && x.estatus_nombre === 'Calidad enterada'
+const sigueEnAviso = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo === confAvisos()?.tipo;
+function avisoEnterado(h) {
+  const marca = confAvisos().marca;
+  return vivos('historial').some((x) => x.unidad_id === h.unidad_id && !x.estatus_id && x.estatus_nombre === marca
     && (!x.creado_por || x.creado_por === yo.id) && String(x.creado_en || '9999') >= String(h.creado_en || ''));
 }
 function avisosTerminadas() {
+  const c = confAvisos();
+  if (!c) return [];
   const desde = new Date(Date.now() - 30 * 864e5).toISOString();
   const borrados = leerSet('borrados');
-  const porPieza = new Map(); // una tarjeta por pieza: la última vez que se terminó
+  const porPieza = new Map(); // una tarjeta por pieza: la última vez
   for (const h of vivos('historial')) {
-    if (D.estatus.get(h.estatus_id)?.tipo !== 'bunker' || String(h.creado_en || '') < desde) continue;
-    if (equipo.get(h.creado_por)?.rol !== 'editor') continue; // solo lo que marcó una artesana
+    if (D.estatus.get(h.estatus_id)?.tipo !== c.tipo || String(h.creado_en || '') < desde) continue;
+    if (!c.de.includes(equipo.get(h.creado_por)?.rol)) continue; // supervisora: lo que marcó una artesana; recepción: lo que aprobó la supervisora (o la dueña)
     const u = D.unidades.get(h.unidad_id);
     if (!u || u.borrado) continue;
     const prev = porPieza.get(u.id);
     if (!prev || String(h.creado_en) > String(prev.h.creado_en)) porPieza.set(u.id, { h, u });
   }
+  const limpiar = new Date(Date.now() - 3 * 864e5).toISOString();
   return [...porPieza.values()].filter((a) => !borrados.has(a.h.id))
-    .map((a) => ({ ...a, enterada: calidadEnterada(a.h) }))
+    .map((a) => ({ ...a, enterada: c.confirma === false ? !sigueEnAviso(a.u) : avisoEnterado(a.h) }))
+    .filter((a) => !(a.enterada && !sigueEnAviso(a.u) && ultimoMovimiento(a.u.id, a.h) < limpiar)) // ya hecha hace 3 días: se quita sola
     .sort((a, b) => String(b.h.creado_en).localeCompare(String(a.h.creado_en)));
 }
+// Cuándo pasó lo último de la pieza después del aviso (aprobada, entregada…), para saber desde cuándo está hecha.
+function ultimoMovimiento(unidadId, h) {
+  let ultimo = String(h.creado_en || '');
+  for (const x of vivos('historial')) if (x.unidad_id === unidadId && String(x.creado_en || '') > ultimo) ultimo = String(x.creado_en);
+  return ultimo;
+}
 function avisosNuevos() {
-  if (yo?.rol !== 'supervisora') return 0;
-  return avisosTerminadas().filter((a) => !a.enterada && enTerminadas(a.u)).length;
+  if (!confAvisos()) return 0;
+  return avisosTerminadas().filter((a) => !a.enterada && sigueEnAviso(a.u)).length;
 }
 function pintarContadorAvisos() {
   const n = avisosNuevos();
@@ -795,11 +801,35 @@ function pintarContadorAvisos() {
     c.setAttribute('aria-label', `${n} sin confirmar`);
   });
 }
-async function marcarCalidadEnterada(u) {
-  await guardar('historial', { id: crypto.randomUUID(), unidad_id: u.id, estatus_id: null, estatus_nombre: 'Calidad enterada', fecha: hoyISO(),
-    comentario: 'La supervisora recibió el aviso para revisar la calidad', borrado: false }, 'avance');
+async function marcarAvisoEnterado(u) {
+  const c = confAvisos();
+  await guardar('historial', { id: crypto.randomUUID(), unidad_id: u.id, estatus_id: null, estatus_nombre: c.marca, fecha: hoyISO(),
+    comentario: c.nota, borrado: false }, 'avance');
+}
+// Supervisora: aprobar la calidad = poner la pieza en «Lista para entregar» (el servidor le avisa a recepción).
+function aprobarCalidad(u, alTerminar) {
+  const lista = estatusOrdenados().find((e) => e.tipo === 'lista' && e.activo !== false);
+  if (!lista) return aviso('No hay un estatus de tipo «Lista para entregar». Pídele a la dueña que lo cree en Configuración.', 'roja');
+  const m = abrirModal(`<h2>Aprobar calidad</h2>
+    <p><b class="mono">${esc(u.folio || 'Sin folio')}</b> · ${vehiculo(u)}${u.asignado_a ? ` · de <b>${esc(nombrePersona(u.asignado_a))}</b>` : ''}</p>
+    <p>Pasa a ${etiquetaEstatus(lista)} y <b>a recepción le llega el aviso</b> de que ya se puede entregar.</p>
+    <label class="separa">Nota (opcional)<input id="ac-nota" placeholder="Ej. Costuras y color bien"></label>
+    <div class="fila fin separa"><button type="button" class="boton" data-cancelar>Cancelar</button><button type="button" class="boton primario" id="ac-si">Sí, aprobar</button></div>`);
+  $('[data-cancelar]', m).onclick = cerrarModal;
+  $('#ac-si', m).onclick = async () => {
+    $('#ac-si', m).disabled = true;
+    try {
+      const nota = $('#ac-nota', m).value.trim();
+      await registrarAvance(u, lista.id, hoyISO(), 'Calidad aprobada' + (nota ? ': ' + nota : ''));
+      cerrarModal();
+      aviso(navigator.onLine ? 'Calidad aprobada. Recepción recibe el aviso para entregarla.' : 'Guardado en el teléfono. A recepción le llega el aviso cuando haya internet.', 'ok');
+      alTerminar?.();
+    } catch (e) { aviso(e.message, 'roja'); $('#ac-si', m).disabled = false; }
+  };
 }
 function vistaNotificaciones() {
+  const c = confAvisos();
+  const supervisora = yo.rol === 'supervisora';
   const fijados = leerSet('fijados');
   const avisos = avisosTerminadas();
   const hace = (iso) => {
@@ -807,26 +837,36 @@ function vistaNotificaciones() {
     return min < 1 ? 'hace un momento' : min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : fechaHora(iso);
   };
   const orden = [...avisos.filter((a) => fijados.has(a.h.id)), ...avisos.filter((a) => !fijados.has(a.h.id))];
-  const sinConfirmar = avisos.filter((a) => !a.enterada && enTerminadas(a.u)).length;
+  const sinConfirmar = avisos.filter((a) => !a.enterada && sigueEnAviso(a.u)).length;
+  const estado = (u) => {
+    const tipo = estatusDe(u)?.tipo;
+    if (sigueEnAviso(u)) return supervisora ? '<span class="pastilla pend">Revisar calidad</span>' : '<span class="pastilla pend">Lista para entregar</span>';
+    if (supervisora && ['lista', 'entregada'].includes(tipo)) return '<span class="pastilla si">✓ Calidad aprobada</span>';
+    if (tipo === 'entregada') return '<span class="pastilla si">✓ Ya se entregó</span>';
+    return `<span class="pastilla si">Ahora: ${esc(estatusDe(u)?.nombre || '')}</span>`;
+  };
   const tarjeta = ({ h, u, enterada }) => {
-    const pendiente = enTerminadas(u);
+    const pendiente = sigueEnAviso(u);
     const fijo = fijados.has(h.id);
     return `<li class="aviso-desliza" data-h="${h.id}">
       <div class="aviso-fondo"><span class="fondo-fijar">📌 ${fijo ? 'Soltar' : 'Fijar'}</span><span class="fondo-borrar">Borrar 🗑</span></div>
       <div class="aviso-item ${enterada ? '' : 'nuevo'} ${pendiente ? '' : 'hecho'} ${fijo ? 'fijo' : ''}" data-id="${u.id}" tabindex="0" role="link">
-        <div>${fijo ? '<span class="chica fijo-txt">📌 Fijada</span> ' : ''}<b>${esc(nombrePersona(h.creado_por) || 'Una artesana')}</b> terminó <b class="mono">${esc(u.folio || '—')}</b> · ${vehiculo(u)}
+        <div>${fijo ? '<span class="chica fijo-txt">📌 Fijada</span> ' : ''}<b>${esc(nombrePersona(h.creado_por) || (supervisora ? 'Una artesana' : 'La supervisora'))}</b> ${c.verbo} <b class="mono">${esc(u.folio || '—')}</b> · ${vehiculo(u)}
           ${u.trabajo ? `<div class="tenue chica">${esc(String(u.trabajo).slice(0, 80))}</div>` : ''}
+          ${!supervisora && u.fecha_promesa ? `<div class="chica">Entrega prometida: <b>${fFecha(u.fecha_promesa)}</b></div>` : ''}
           ${h.comentario ? `<div class="chica">“${esc(String(h.comentario).slice(0, 120))}”</div>` : ''}</div>
         <div class="aviso-lado"><span class="tenue chica">${hace(h.creado_en)}</span>
-          ${pendiente ? '<span class="pastilla pend">Revisar calidad</span>' : `<span class="pastilla si">Ya avanzó: ${esc(estatusDe(u)?.nombre || '')}</span>`}
-          ${enterada ? '<span class="pastilla si">✓ Enterada</span>' : '<button type="button" class="boton chico primario" data-enterada>Estoy enterada</button>'}
+          ${estado(u)}
+          ${supervisora ? (pendiente ? '<button type="button" class="boton chico primario" data-aprobar>Aprobar calidad</button>' : '')
+            : enterada ? '<span class="pastilla si">✓ Enterada</span>' : '<button type="button" class="boton chico primario" data-enterada>Estoy enterada</button>'}
           <span class="aviso-acciones"><button type="button" class="boton chico" data-fijar>${fijo ? 'Soltar' : 'Fijar'}</button>${enterada ? '<button type="button" class="boton chico peligro" data-borrar>Borrar</button>' : ''}</span></div>
       </div></li>`;
   };
   app.innerHTML = `<div id="notificaciones"><h1>Notificaciones <span class="tenue">(${sinConfirmar} sin confirmar)</span></h1>
-    <p class="tenue">Bolsas y zapatos que las artesanas marcaron como terminados (últimos 30 días). Toca <b>Estoy enterada</b> para aceptarla; toca la tarjeta para abrir la pieza y revisar la calidad.
-    <span class="solo-tactil">Desliza a la <b>izquierda</b> para borrarla (ya enterada) y a la <b>derecha</b> para fijarla arriba.</span></p>
-    ${orden.length ? `<ul class="lista-avisos">${orden.map(tarjeta).join('')}</ul>` : '<div class="panel vacio separa">No hay notificaciones.</div>'}</div>`;
+    <p class="tenue">${c.intro} Toca la tarjeta para abrir la pieza (últimos 30 días).
+Lo ya hecho se quita solo a los 3 días.
+    <span class="solo-tactil">Si quieres, desliza a la <b>izquierda</b> para borrarla (ya hecha) o a la <b>derecha</b> para fijarla arriba.</span></p>
+    ${orden.length ? `<ul class="lista-avisos">${orden.map(tarjeta).join('')}</ul>` : `<div class="panel vacio separa">${c.vacio}</div>`}</div>`;
 
   const porH = new Map(avisos.map((a) => [a.h.id, a]));
   const fijar = (hid) => {
@@ -836,7 +876,7 @@ function vistaNotificaciones() {
   };
   const borrar = (hid) => {
     const a = porH.get(hid);
-    if (a && !a.enterada) { aviso('Primero toca «Estoy enterada» para aceptarla.', 'roja'); return false; }
+    if (a && !a.enterada) { aviso(supervisora ? 'Primero aprueba la calidad de esta pieza.' : 'Primero toca «Estoy enterada» para aceptarla.', 'roja'); return false; }
     const s = leerSet('borrados'); s.add(hid); guardarSet('borrados', s);
     const f = leerSet('fijados'); f.delete(hid); guardarSet('fijados', f);
     aviso('Notificación borrada. La pieza y su historial no cambian.', 'ok');
@@ -849,9 +889,10 @@ function vistaNotificaciones() {
     const a = porH.get(li.dataset.h);
     if (e.target.closest('[data-enterada]')) {
       e.target.disabled = true;
-      try { await marcarCalidadEnterada(a.u); aviso('Listo: quedó anotado que estás enterada.', 'ok'); } catch (err) { aviso(err.message, 'roja'); }
+      try { await marcarAvisoEnterado(a.u); aviso('Listo: quedó anotado que estás enterada.', 'ok'); } catch (err) { aviso(err.message, 'roja'); }
       return vistaNotificaciones();
     }
+    if (e.target.closest('[data-aprobar]')) return aprobarCalidad(a.u, vistaNotificaciones);
     if (e.target.closest('[data-fijar]')) return fijar(li.dataset.h);
     if (e.target.closest('[data-borrar]')) return borrar(li.dataset.h);
     location.hash = `#/pieza/${a.u.id}`;
