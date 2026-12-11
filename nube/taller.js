@@ -220,7 +220,7 @@ function moverEstatus(u, alTerminar) {
   const opciones = opcionesEstatus(porDefecto, (e) => estatusPermitido(e, u));
   const nota = yo.rol !== 'editor' ? ''
     : yaLaRecogieron(u) ? '<p class="alerta separa">La oficina ya recogió esta pieza terminada: solo puedes agregar una nota.</p>'
-    : '<p class="tenue chica">Cuando la termines, ponle el estatus de <b>terminada</b> (control de calidad). «Lista para entregar» y «Entregada» los pone la oficina.</p>';
+    : '<p class="tenue chica">Cuando la termines, ponle el estatus de <b>terminada</b> (control de calidad). «Lista para entregar» y «Entregada» los pone la oficina. Al ponerla terminada le llega un aviso a la supervisora para que revise la calidad.</p>';
   const m = abrirModal(`<h2>Cambiar estatus o agregar nota</h2>
     <p class="tenue"><span class="mono">${esc(u.folio || '')}</span> · ${vehiculo(u)} · ahora: ${etiquetaEstatus(estatusDe(u))}</p>${nota}
     <form id="f-mover" class="rejilla">
@@ -235,9 +235,13 @@ function moverEstatus(u, alTerminar) {
     const d = datosForm(ev.target);
     if (!d.estatus_id && !d.comentario) return aviso('Elige un estatus o escribe una nota.', 'roja');
     try {
+      const yaTerminada = estatusDe(u)?.tipo === 'bunker'; // antes de guardar (al guardar cambia)
       await registrarAvance(u, d.estatus_id, d.fecha, d.comentario);
       cerrarModal();
-      aviso(navigator.onLine ? 'Estatus actualizado.' : 'Guardado en el teléfono. Se sube cuando haya internet.', 'ok');
+      const avisaSupervisora = yo.rol === 'editor' && D.estatus.get(d.estatus_id)?.tipo === 'bunker' && !yaTerminada;
+      aviso(avisaSupervisora
+        ? (navigator.onLine ? 'Listo. La supervisora recibe un aviso para revisar la calidad.' : 'Guardado en el teléfono. A la supervisora le llega el aviso cuando haya internet.')
+        : (navigator.onLine ? 'Estatus actualizado.' : 'Guardado en el teléfono. Se sube cuando haya internet.'), 'ok');
       alTerminar?.();
     } catch (e) { aviso(e.message, 'roja'); }
   });
