@@ -123,3 +123,27 @@ body.con-camara { overflow: hidden; }
 .botones-usuario { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: flex-end; }
 .botones-usuario .boton { white-space: nowrap; margin: 0; }
 .boton.enviada { color: #2e6b3a; border-color: #b9d8bf; background: #eef7f0; opacity: 1; }
+
+/* Notificaciones (supervisora): piezas terminadas por revisar, y el número en el menú. */
+.lista-avisos { list-style: none; margin: .8rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.aviso-item { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem .8rem; padding: .75rem .9rem; background: #fff; border: 1px solid var(--linea, #e5ddd3); border-left: 4px solid var(--marca); border-radius: var(--radio, 10px); cursor: pointer; }
+.aviso-item > div:first-child { flex: 1 1 16rem; min-width: 0; }
+.aviso-item.nuevo { background: #fff8ec; }
+.aviso-item.hecho { border-left-color: #cfc6bb; opacity: .8; }
+.aviso-item:hover, .aviso-item:focus-visible { box-shadow: 0 0 0 2px var(--marca); outline: none; }
+.aviso-lado { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; }
+[data-ruta="notificaciones"] { position: relative; }
+.contador-avisos { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding: 0 .3rem; margin-left: .4rem; border-radius: 999px; background: #c62828; color: #fff; font-size: .72rem; font-weight: 700; line-height: 1; }
+#tabs .contador-avisos { position: absolute; top: 2px; left: calc(50% + 4px); margin: 0; }
+/* Notificaciones: deslizar (izquierda = borrar, derecha = fijar). Detrás de la tarjeta se ve qué va a pasar. */
+.aviso-desliza { position: relative; overflow: hidden; border-radius: var(--radio, 10px); touch-action: pan-y; user-select: none; }
+.aviso-desliza .aviso-item { position: relative; z-index: 1; transition: transform .18s ease; }
+.aviso-fondo { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: center; padding: 0 1.1rem; font-weight: 700; color: #fff; background: #2e6b3a; }
+.aviso-desliza.a-izquierda .aviso-fondo { background: #9b2c2c; }
+.aviso-desliza .fondo-borrar, .aviso-desliza.a-izquierda .fondo-fijar { visibility: hidden; }
+.aviso-desliza.a-izquierda .fondo-borrar { visibility: visible; }
+.aviso-item.fijo { border-left-color: #2e6b3a; }
+.fijo-txt { color: #2e6b3a; font-weight: 700; }
+.aviso-acciones { display: flex; gap: .35rem; }
+@media (hover: none) { .aviso-acciones { display: none; } } /* en el teléfono se desliza; en la computadora, botones */
+@media (hover: hover) { .solo-tactil { display: none; } }

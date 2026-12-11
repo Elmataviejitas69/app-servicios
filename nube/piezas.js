@@ -444,6 +444,7 @@ function despuesDeRecibir(id, reducidas) {
 const horaRegistro = (iso) => (iso ? new Date(iso).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const tituloHistorial = (h) => (!h.estatus_id && h.estatus_nombre === 'Enterada' ? '✓ Enterada'
   : !h.estatus_id && h.estatus_nombre === 'Retirada' ? '✓ Supo que ya no es suya'
+  : !h.estatus_id && h.estatus_nombre === 'Calidad enterada' ? '✓ Supervisora enterada (revisar calidad)'
   : !h.estatus_id && h.estatus_nombre === 'Urgencia' ? '⚠ Urgencia'
   : D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota');
 const quienHistorial = (h) => (!h.creado_por ? '' : h.creado_por === yo.id ? 'tú' : yo.rol === 'editor' ? '' : nombrePersona(h.creado_por));
@@ -748,6 +749,155 @@ function recogerTerminada(u, lista) {
       vistaTerminadas();
     } catch (e) { aviso(e.message, 'roja'); $('#r-si', m).disabled = false; }
   };
+}
+
+// ================= NOTIFICACIONES (supervisora) =================
+// Lo mismo que le llega como aviso al teléfono, pero dentro de la app: las piezas que las artesanas pusieron
+// «terminada», para revisar la calidad. Sale aunque el aviso del teléfono no llegue.
+// · «Enterada»: la supervisora la acepta; queda en el historial de la pieza («Calidad enterada»), así la dueña lo ve.
+// · Deslizar a la izquierda: la borra de su lista (solo ya enterada). A la derecha: la fija arriba (otra vez: la suelta).
+//   Borradas y fijadas se guardan en este teléfono (no cambian nada de la pieza).
+const claveAvisos = (q) => `avisos-${q}-${yo?.id || ''}`;
+const leerSet = (q) => { try { return new Set(JSON.parse(localStorage.getItem(claveAvisos(q)) || '[]')); } catch { return new Set(); } };
+const guardarSet = (q, s) => localStorage.setItem(claveAvisos(q), JSON.stringify([...s].slice(-500)));
+function calidadEnterada(h) {
+  return vivos('historial').some((x) => x.unidad_id === h.unidad_id && !x.estatus_id && x.estatus_nombre === 'Calidad enterada'
+    && (!x.creado_por || x.creado_por === yo.id) && String(x.creado_en || '9999') >= String(h.creado_en || ''));
+}
+function avisosTerminadas() {
+  const desde = new Date(Date.now() - 30 * 864e5).toISOString();
+  const borrados = leerSet('borrados');
+  const porPieza = new Map(); // una tarjeta por pieza: la última vez que se terminó
+  for (const h of vivos('historial')) {
+    if (D.estatus.get(h.estatus_id)?.tipo !== 'bunker' || String(h.creado_en || '') < desde) continue;
+    if (equipo.get(h.creado_por)?.rol !== 'editor') continue; // solo lo que marcó una artesana
+    const u = D.unidades.get(h.unidad_id);
+    if (!u || u.borrado) continue;
+    const prev = porPieza.get(u.id);
+    if (!prev || String(h.creado_en) > String(prev.h.creado_en)) porPieza.set(u.id, { h, u });
+  }
+  return [...porPieza.values()].filter((a) => !borrados.has(a.h.id))
+    .map((a) => ({ ...a, enterada: calidadEnterada(a.h) }))
+    .sort((a, b) => String(b.h.creado_en).localeCompare(String(a.h.creado_en)));
+}
+function avisosNuevos() {
+  if (yo?.rol !== 'supervisora') return 0;
+  return avisosTerminadas().filter((a) => !a.enterada && enTerminadas(a.u)).length;
+}
+function pintarContadorAvisos() {
+  const n = avisosNuevos();
+  document.querySelectorAll('[data-ruta="notificaciones"]').forEach((a) => {
+    let c = a.querySelector('.contador-avisos');
+    if (!n) { c?.remove(); return; }
+    if (!c) { c = document.createElement('b'); c.className = 'contador-avisos'; a.append(c); }
+    c.textContent = n > 9 ? '9+' : String(n);
+    c.setAttribute('aria-label', `${n} sin confirmar`);
+  });
+}
+async function marcarCalidadEnterada(u) {
+  await guardar('historial', { id: crypto.randomUUID(), unidad_id: u.id, estatus_id: null, estatus_nombre: 'Calidad enterada', fecha: hoyISO(),
+    comentario: 'La supervisora recibió el aviso para revisar la calidad', borrado: false }, 'avance');
+}
+function vistaNotificaciones() {
+  const fijados = leerSet('fijados');
+  const avisos = avisosTerminadas();
+  const hace = (iso) => {
+    const min = Math.round((Date.now() - new Date(iso)) / 60000);
+    return min < 1 ? 'hace un momento' : min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : fechaHora(iso);
+  };
+  const orden = [...avisos.filter((a) => fijados.has(a.h.id)), ...avisos.filter((a) => !fijados.has(a.h.id))];
+  const sinConfirmar = avisos.filter((a) => !a.enterada && enTerminadas(a.u)).length;
+  const tarjeta = ({ h, u, enterada }) => {
+    const pendiente = enTerminadas(u);
+    const fijo = fijados.has(h.id);
+    return `<li class="aviso-desliza" data-h="${h.id}">
+      <div class="aviso-fondo"><span class="fondo-fijar">📌 ${fijo ? 'Soltar' : 'Fijar'}</span><span class="fondo-borrar">Borrar 🗑</span></div>
+      <div class="aviso-item ${enterada ? '' : 'nuevo'} ${pendiente ? '' : 'hecho'} ${fijo ? 'fijo' : ''}" data-id="${u.id}" tabindex="0" role="link">
+        <div>${fijo ? '<span class="chica fijo-txt">📌 Fijada</span> ' : ''}<b>${esc(nombrePersona(h.creado_por) || 'Una artesana')}</b> terminó <b class="mono">${esc(u.folio || '—')}</b> · ${vehiculo(u)}
+          ${u.trabajo ? `<div class="tenue chica">${esc(String(u.trabajo).slice(0, 80))}</div>` : ''}
+          ${h.comentario ? `<div class="chica">“${esc(String(h.comentario).slice(0, 120))}”</div>` : ''}</div>
+        <div class="aviso-lado"><span class="tenue chica">${hace(h.creado_en)}</span>
+          ${pendiente ? '<span class="pastilla pend">Revisar calidad</span>' : `<span class="pastilla si">Ya avanzó: ${esc(estatusDe(u)?.nombre || '')}</span>`}
+          ${enterada ? '<span class="pastilla si">✓ Enterada</span>' : '<button type="button" class="boton chico primario" data-enterada>Estoy enterada</button>'}
+          <span class="aviso-acciones"><button type="button" class="boton chico" data-fijar>${fijo ? 'Soltar' : 'Fijar'}</button>${enterada ? '<button type="button" class="boton chico peligro" data-borrar>Borrar</button>' : ''}</span></div>
+      </div></li>`;
+  };
+  app.innerHTML = `<div id="notificaciones"><h1>Notificaciones <span class="tenue">(${sinConfirmar} sin confirmar)</span></h1>
+    <p class="tenue">Bolsas y zapatos que las artesanas marcaron como terminados (últimos 30 días). Toca <b>Estoy enterada</b> para aceptarla; toca la tarjeta para abrir la pieza y revisar la calidad.
+    <span class="solo-tactil">Desliza a la <b>izquierda</b> para borrarla (ya enterada) y a la <b>derecha</b> para fijarla arriba.</span></p>
+    ${orden.length ? `<ul class="lista-avisos">${orden.map(tarjeta).join('')}</ul>` : '<div class="panel vacio separa">No hay notificaciones.</div>'}</div>`;
+
+  const porH = new Map(avisos.map((a) => [a.h.id, a]));
+  const fijar = (hid) => {
+    const s = leerSet('fijados');
+    if (s.has(hid)) { s.delete(hid); aviso('Ya no está fijada.'); } else { s.add(hid); aviso('Fijada arriba.', 'ok'); }
+    guardarSet('fijados', s); vistaNotificaciones();
+  };
+  const borrar = (hid) => {
+    const a = porH.get(hid);
+    if (a && !a.enterada) { aviso('Primero toca «Estoy enterada» para aceptarla.', 'roja'); return false; }
+    const s = leerSet('borrados'); s.add(hid); guardarSet('borrados', s);
+    const f = leerSet('fijados'); f.delete(hid); guardarSet('fijados', f);
+    aviso('Notificación borrada. La pieza y su historial no cambian.', 'ok');
+    vistaNotificaciones(); return true;
+  };
+  const caja = $('#notificaciones');
+  caja.addEventListener('click', async (e) => {
+    const li = e.target.closest('li[data-h]');
+    if (!li || li.dataset.deslizo) { if (li) delete li.dataset.deslizo; return; }
+    const a = porH.get(li.dataset.h);
+    if (e.target.closest('[data-enterada]')) {
+      e.target.disabled = true;
+      try { await marcarCalidadEnterada(a.u); aviso('Listo: quedó anotado que estás enterada.', 'ok'); } catch (err) { aviso(err.message, 'roja'); }
+      return vistaNotificaciones();
+    }
+    if (e.target.closest('[data-fijar]')) return fijar(li.dataset.h);
+    if (e.target.closest('[data-borrar]')) return borrar(li.dataset.h);
+    location.hash = `#/pieza/${a.u.id}`;
+  });
+  caja.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.aviso-item')) location.hash = `#/pieza/${e.target.dataset.id}`; });
+
+  // Deslizar con el dedo (o arrastrar con el ratón): izquierda = borrar, derecha = fijar.
+  caja.querySelectorAll('li[data-h]').forEach((li) => {
+    const carta = li.querySelector('.aviso-item');
+    let x0 = null, y0 = 0, dx = 0, horizontal = null;
+    li.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      x0 = e.clientX; y0 = e.clientY; dx = 0; horizontal = null;
+    });
+    li.addEventListener('pointermove', (e) => {
+      if (x0 == null) return;
+      dx = e.clientX - x0;
+      if (horizontal == null && (Math.abs(dx) > 8 || Math.abs(e.clientY - y0) > 8)) {
+        horizontal = Math.abs(dx) > Math.abs(e.clientY - y0);
+        if (horizontal) { try { li.setPointerCapture(e.pointerId); } catch { /* nada */ } }
+        else { x0 = null; return; }
+      }
+      if (!horizontal) return;
+      carta.style.transition = 'none';
+      carta.style.transform = `translateX(${dx}px)`;
+      li.classList.toggle('a-izquierda', dx < 0);
+    });
+    const volver = () => { carta.getAnimations().forEach((a) => a.cancel()); carta.style.transition = 'none'; carta.style.transform = ''; li.classList.remove('a-izquierda'); };
+    const soltar = () => {
+      if (x0 == null) return;
+      x0 = null;
+      carta.style.transition = '';
+      const limite = Math.min(110, li.offsetWidth * 0.3);
+      if (horizontal && Math.abs(dx) > 8) li.dataset.deslizo = '1'; // que no cuente como toque
+      if (horizontal && dx <= -limite) {
+        carta.style.transform = 'translateX(-110%)';
+        setTimeout(() => { if (!borrar(li.dataset.h)) volver(); }, 180);
+      } else if (horizontal && dx >= limite) {
+        volver();
+        fijar(li.dataset.h);
+      } else volver();
+    };
+    li.addEventListener('pointerup', soltar);
+    li.addEventListener('pointercancel', () => { volver(); x0 = null; });
+  });
+  pintarContadorAvisos();
+  return vistaNotificaciones;
 }
 
 // ================= LISTA DE PIEZAS =================

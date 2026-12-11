@@ -299,6 +299,7 @@ function pintarBarra(perfil) {
   menu.innerHTML = perfil ? [
     ['#/', 'tablero', perfil.rol === 'editor' ? 'Mis trabajos' : 'Tablero'], ['#/piezas', 'piezas', 'Piezas'],
     ['#/terminadas', 'terminadas', perfil.rol === 'editor' ? 'Mis terminadas' : 'Terminadas'],
+    ...(perfil.rol === 'supervisora' ? [['#/notificaciones', 'notificaciones', 'Notificaciones']] : []),
     ...(['admin', 'lector'].includes(perfil.rol) ? [['#/cobros', 'cobros', 'Por cobrar'], ['#/entregadas', 'entregadas', 'Entregadas'], ['#/compras', 'compras', 'Compras']] : []),
     ...(perfil.rol === 'admin' ? [['#/config', 'config', 'Configuración'], ['#/admin', 'admin', 'Administración']] : []),
   ].map(([h, r, t]) => `<a href="${h}" data-ruta="${r}">${t}</a>`).join('') : '';
@@ -329,16 +330,17 @@ const ICONOS = {
   mas_activo: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
   nueva: '<path d="M12 5v14M5 12h14"/>',
   salir: '<path d="M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h9"/>',
+  notificaciones: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   buscar: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
 };
 const icono = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONOS[n] || ''}</svg>`;
-const RUTAS_PRINCIPALES = ['tablero', 'piezas', 'terminadas'];
+const RUTAS_PRINCIPALES = ['tablero', 'piezas', 'terminadas', 'notificaciones'];
 function pintarTabs(perfil, items) {
   const tabs = document.getElementById('tabs');
   const hoja = document.getElementById('hoja-mas');
   tabs.hidden = !perfil;
   if (!perfil) { tabs.innerHTML = ''; return; }
-  const corto = { tablero: 'Inicio', piezas: 'Piezas', terminadas: 'Terminadas' };
+  const corto = { tablero: 'Inicio', piezas: 'Piezas', terminadas: 'Terminadas', notificaciones: 'Avisos' };
   const principales = items.filter(([, r]) => RUTAS_PRINCIPALES.includes(r));
   const resto = items.filter(([, r]) => !RUTAS_PRINCIPALES.includes(r));
   const tab = ([h, r]) => `<a href="${h}" data-ruta="${r}">${icono(r)}<span>${corto[r]}</span></a>`;
@@ -644,6 +646,7 @@ function navegar() {
     [/^\/compras$/, () => (puede('dinero') ? vistaCompras() : (location.hash = '#/')), 'compras'],
     [/^\/config$/, () => (yo.rol === 'admin' ? vistaConfig() : (location.hash = '#/')), 'config'],
     [/^\/admin$/, () => (yo.rol === 'admin' ? pantallaAdmin() : (location.hash = '#/')), 'admin'],
+    [/^\/notificaciones$/, () => (yo.rol === 'supervisora' ? vistaNotificaciones() : (location.hash = '#/')), 'notificaciones'],
   ];
   cerrarModal();
   for (const [re, fn, menu] of rutas) {
@@ -654,6 +657,7 @@ function navegar() {
     const hoja = document.getElementById('hoja-mas');
     if (hoja.open) hoja.close();
     try { const r = fn(m); repintar = menu === 'admin' ? null : r; } catch (e) { app.innerHTML = `<p class="alerta roja">No se pudo mostrar: ${esc(e.message)}</p>`; }
+    pintarContadorAvisos();
     return;
   }
   location.hash = '#/';
@@ -728,7 +732,7 @@ app.addEventListener('click', (e) => {
 // Al terminar de sincronizar, se refresca la pantalla (si no hay una ventana abierta).
 let ultimaPintada = null;
 alCambiarSync.add((e) => {
-  if (!e.sincronizando && e.ultima !== ultimaPintada) aplicarLogo();
+  if (!e.sincronizando && e.ultima !== ultimaPintada) { aplicarLogo(); pintarContadorAvisos(); }
   if (!e.sincronizando && e.ultima !== ultimaPintada && repintar && !document.getElementById('modal').open && !document.activeElement?.matches('input,textarea,select')) {
     ultimaPintada = e.ultima;
     repintar();
