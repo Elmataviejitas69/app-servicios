@@ -9,7 +9,7 @@ async function guardarConfig(clave, valor) {
   return true;
 }
 
-// Color de la marca (barra de arriba y botones principales). Lo elige la dueña; empieza en guindo.
+// Color de la marca (barra de arriba y botones principales). Lo elige el administrador; empieza en guindo.
 const COLOR_MARCA = '#7a1f2b';
 const HORAS_CIERRE_OMISION = 8; // cierre automático por inactividad (Configuración → Seguridad)
 const COLORES_MARCA = [['Guindo', '#7a1f2b'], ['Negro', '#151515'], ['Olivo', '#4f5d3f'], ['Camel', '#7d5a2c'], ['Azul marino', '#1f2f4f'], ['Café', '#4a3426']];

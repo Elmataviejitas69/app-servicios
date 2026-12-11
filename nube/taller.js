@@ -196,7 +196,7 @@ function activarFotos(el) { $$('img[data-foto]', el).forEach((i) => (observador 
 // ---------- avance (cambio de estatus) ----------
 // Qué estatus puede poner cada quien (el servidor revisa lo mismo). La artesana llega hasta «terminada» (tipo 'bunker');
 // "Lista para entregar" (recoger la terminada) y "Entregada" son de la oficina.
-// Recepción ya no pone «Lista para entregar»: eso es aprobar la calidad (supervisora o dueña).
+// Recepción ya no pone «Lista para entregar»: eso es aprobar la calidad (supervisora o administrador).
 const TIPOS_POR_ROL = { lector: ['inicio', 'entregada'], editor: ['inicio', 'proceso', 'bunker'] };
 const yaLaRecogieron = (u) => ['lista', 'entregada'].includes(estatusDe(u)?.tipo);
 function estatusPermitido(e, u) {

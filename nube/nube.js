@@ -61,7 +61,7 @@ function traducirAuth(codigo, msg) {
     insufficient_aal: 'Primero escribe tu código de verificación.',
     mfa_totp_enroll_not_enabled: 'La verificación en dos pasos no está encendida en Supabase (Authentication → Multi-Factor → TOTP).',
     mfa_totp_verify_not_enabled: 'La verificación en dos pasos no está encendida en Supabase (Authentication → Multi-Factor → TOTP).',
-    too_many_enrolled_mfa_factors: 'Hay demasiados intentos de activación. Pide a la dueña que quite tu verificación y vuelve a empezar.',
+    too_many_enrolled_mfa_factors: 'Hay demasiados intentos de activación. Pide al administrador que quite tu verificación y vuelve a empezar.',
   };
   return t[codigo] || msg || 'No se pudo completar. Revisa tu conexión.';
 }
@@ -112,7 +112,7 @@ async function funcion(nombre, cuerpo) {
 }
 
 // ---------- verificación en dos pasos (código de 6 números de una app como Google Authenticator) ----------
-// La oficina (dueña, recepción, supervisora) la necesita: sin ella el servidor no le entrega datos (mi_rol()).
+// La oficina (administrador, recepción, supervisora) la necesita: sin ella el servidor no le entrega datos (mi_rol()).
 // La artesana no ve datos del cliente: para ella es opcional (si la activó, también se le pide).
 const ROLES_DOS_PASOS = ['admin', 'lector', 'supervisora'];
 function nivelSesion() {
@@ -160,7 +160,7 @@ function pantallaCodigo(factor, alTerminar) {
       <h1>Código de verificación</h1>
       <p class="tenue">Abre tu app de códigos (Google Authenticator o Microsoft Authenticator) y escribe el código de 6 números de esta app. Cambia cada 30 segundos.</p>
       <form id="f-codigo" class="pila">${campoCodigo()}<button class="boton primario grande">Entrar</button></form>
-      <p class="tenue chica separa">¿Perdiste o cambiaste de teléfono? Pide a la dueña que quite tu verificación en Administración → Usuarios; al entrar la activas otra vez.</p>
+      <p class="tenue chica separa">¿Perdiste o cambiaste de teléfono? Pide al administrador que quite tu verificación en Administración → Usuarios; al entrar la activas otra vez.</p>
       <button class="boton chico enlace" data-salir>Entrar con otra cuenta</button>
     </section>`;
   const f = app.querySelector('#f-codigo');
@@ -666,7 +666,7 @@ function vistaPerfil() {
   };
   app.innerHTML = `<div id="mi-perfil" class="panel perfil-caja">
     <h1>Mi perfil</h1>
-    <p class="tenue">Tu nombre y tu foto salen en Inicio y en el menú. Los demás datos de tu cuenta los cambia la dueña.</p>
+    <p class="tenue">Tu nombre y tu foto salen en Inicio y en el menú. Los demás datos de tu cuenta los cambia el administrador.</p>
     <div class="perfil-foto-fila">
       <div id="pf-foto"></div>
       <div class="fila">

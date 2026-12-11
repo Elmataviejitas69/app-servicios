@@ -98,7 +98,7 @@ async function confirmarEnterada(u) {
     comentario: nota, borrado: false }, 'avance');
   await reflejarLocal('unidades', { id: u.id, enterada_en: new Date().toISOString() }); // para verlo ya, aun sin internet
   actualizarPuntoMenu();
-  aviso(navigator.onLine ? 'Listo. La dueña y la supervisora ya saben que la recibiste.' : 'Listo. Se les avisa en cuanto haya internet.', 'ok');
+  aviso(navigator.onLine ? 'Listo. El administrador y la supervisora ya saben que la recibiste.' : 'Listo. Se les avisa en cuanto haya internet.', 'ok');
   return true;
 }
 // ---------- pieza que se le quitó a la artesana (reasignada o sin asignar) ----------
@@ -248,14 +248,14 @@ function vistaTablero() {
   pintarPanelAvisos($('#panel-avisos'));
   return pintar;
 }
-// Arriba del tablero: a la artesana, sus piezas nuevas; a dueña/supervisora, cuántas asignadas siguen sin confirmar.
+// Arriba del tablero: a la artesana, sus piezas nuevas; a administrador/supervisora, cuántas asignadas siguen sin confirmar.
 function pintarAvisosTablero(artesana) {
   const caja = $('#t-avisos');
   if (!caja) return;
   const enProceso = vivos('unidades').filter(enTaller);
   if (artesana) {
     const n = enProceso.filter(esNuevaParaMi).length;
-    caja.innerHTML = n ? `<div class="aviso-nuevas"><span class="punto-rojo"></span><div><b>${n === 1 ? 'Tienes 1 pieza nueva asignada.' : `Tienes ${n} piezas nuevas asignadas.`}</b> Revísala${n === 1 ? '' : 's'} y toca «Estoy enterada» para que la dueña y la supervisora sepan que la recibiste.</div></div>` : '';
+    caja.innerHTML = n ? `<div class="aviso-nuevas"><span class="punto-rojo"></span><div><b>${n === 1 ? 'Tienes 1 pieza nueva asignada.' : `Tienes ${n} piezas nuevas asignadas.`}</b> Revísala${n === 1 ? '' : 's'} y toca «Estoy enterada» para que el administrador y la supervisora sepan que la recibiste.</div></div>` : '';
     return;
   }
   const n = puede('asignar') ? enProceso.filter(sinConfirmar).length : 0;
@@ -530,7 +530,7 @@ function vistaPieza(id) {
       </div>
       <div>
         <section class="panel"><h2>Historial</h2>
-          <p class="tenue chica">Cada estatus, nota, asignación y corrección queda aquí con quién la hizo y cuándo. Nadie más que la dueña puede cambiarlo.</p>
+          <p class="tenue chica">Cada estatus, nota, asignación y corrección queda aquí con quién la hizo y cuándo. Nadie más que el administrador puede cambiarlo.</p>
           ${avances.length ? `<ol class="linea-tiempo">${avances.map(renglonHistorial).join('')}</ol>` : '<p class="tenue">Sin movimientos.</p>'}
         </section>
         ${!puede('dinero') && puede('cliente') ? `<section class="panel"><h2>Cliente</h2><dl class="datos">
@@ -685,7 +685,7 @@ function liquidar(u, alTerminar) {
 
 // ================= TERMINADAS =================
 // Piezas que las artesanas ya acabaron (estatus de tipo 'bunker': «Control de calidad (terminada)»; el nombre interno
-// 'bunker' se quedó así). La supervisora (o la dueña) aprueba la calidad (pasan a Lista para entregar) y luego se entregan.
+// 'bunker' se quedó así). La supervisora (o el administrador) aprueba la calidad (pasan a Lista para entregar) y luego se entregan.
 const enTerminadas = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo === 'bunker';
 const enListas = (u) => !u.borrado && !u.archivada && estatusDe(u)?.tipo === 'lista';
 function fechaTerminada(u) {
@@ -717,7 +717,7 @@ function vistaTerminadas() {
       ? `Las piezas que ya acabaste. Cuando termines una, ponle el estatus <b>${esc(terminada?.nombre || 'de terminada')}</b> y aparece aquí. La supervisora revisa la calidad y la aprueba para entregarse.`
       : aprueba ? `Piezas que las artesanas ya acabaron. Revisa la calidad y toca <b>Aprobar calidad</b>: pasa a «${esc(lista?.nombre || 'Lista para entregar')}» y a recepción le llega el aviso.`
       : 'Piezas que las artesanas ya acabaron y esperan que la supervisora revise la calidad. Cuando la apruebe te llega el aviso y aparecen abajo, listas para entregar.'}</p>
-    ${!terminada ? '<div class="alerta">No hay un estatus de tipo «Terminada por la artesana». ' + (yo.rol === 'admin' ? 'Créalo en Configuración → Estatus.' : 'Pídele a la dueña que lo cree.') + '</div>' : ''}
+    ${!terminada ? '<div class="alerta">No hay un estatus de tipo «Terminada por la artesana». ' + (yo.rol === 'admin' ? 'Créalo en Configuración → Estatus.' : 'Pídele al administrador que lo cree.') + '</div>' : ''}
     ${!piezas.length ? `<div class="panel vacio separa">${artesana ? 'Todavía no tienes piezas terminadas.' : 'No hay piezas terminadas por recoger.'}</div>` : orden.map((k) => `
       ${artesana ? '' : `<h2 class="separa">${esc(nombre(k))} <span class="tenue">· ${grupos.get(k).length}</span></h2>`}
       <div class="tabla-caja"><table><thead><tr><th>Folio</th><th>Pieza</th><th>Trabajo</th><th>Terminada</th><th>Entrega</th>${artesana ? '' : '<th></th>'}</tr></thead>
@@ -740,7 +740,7 @@ function vistaTerminadas() {
 // · Supervisora: piezas que las artesanas pusieron «terminada» → revisa y toca «Aprobar calidad» (pasa a «Lista para entregar»).
 // · Recepción: piezas que la supervisora aprobó → ya se pueden entregar.
 // Un solo toque por persona: la supervisora toca «Aprobar calidad» (aquí o en Piezas terminadas); recepción toca
-// «Estoy enterada» (queda en el historial de la pieza, así la dueña lo ve). Lo ya hecho se pone gris y se quita solo
+// «Estoy enterada» (queda en el historial de la pieza, así el administrador lo ve). Lo ya hecho se pone gris y se quita solo
 // a los 3 días. Deslizar (opcional): izquierda = borrar de su lista (ya hecha); derecha = fijar arriba.
 // Borradas y fijadas se guardan en este teléfono.
 const AVISOS_ROL = {
@@ -769,7 +769,7 @@ function avisosTerminadas() {
   const porPieza = new Map(); // una tarjeta por pieza: la última vez
   for (const h of vivos('historial')) {
     if (D.estatus.get(h.estatus_id)?.tipo !== c.tipo || String(h.creado_en || '') < desde) continue;
-    if (!c.de.includes(equipo.get(h.creado_por)?.rol)) continue; // supervisora: lo que marcó una artesana; recepción: lo que aprobó la supervisora (o la dueña)
+    if (!c.de.includes(equipo.get(h.creado_por)?.rol)) continue; // supervisora: lo que marcó una artesana; recepción: lo que aprobó la supervisora (o el administrador)
     const u = D.unidades.get(h.unidad_id);
     if (!u || u.borrado) continue;
     const prev = porPieza.get(u.id);
@@ -809,7 +809,7 @@ async function marcarAvisoEnterado(u) {
 // Supervisora: aprobar la calidad = poner la pieza en «Lista para entregar» (el servidor le avisa a recepción).
 function aprobarCalidad(u, alTerminar) {
   const lista = estatusOrdenados().find((e) => e.tipo === 'lista' && e.activo !== false);
-  if (!lista) return aviso('No hay un estatus de tipo «Lista para entregar». Pídele a la dueña que lo cree en Configuración.', 'roja');
+  if (!lista) return aviso('No hay un estatus de tipo «Lista para entregar». Pídele al administrador que lo cree en Configuración.', 'roja');
   const m = abrirModal(`<h2>Aprobar calidad</h2>
     <p><b class="mono">${esc(u.folio || 'Sin folio')}</b> · ${vehiculo(u)}${u.asignado_a ? ` · de <b>${esc(nombrePersona(u.asignado_a))}</b>` : ''}</p>
     <p>Pasa a ${etiquetaEstatus(lista)} y <b>a recepción le llega el aviso</b> de que ya se puede entregar.</p>

@@ -1,5 +1,5 @@
 // Avisos al teléfono (notificaciones), aunque la app esté cerrada.
-// El servidor (función "notificar") los manda: a la artesana cuando le asignan una pieza, y a la dueña y supervisora
+// El servidor (función "notificar") los manda: a la artesana cuando le asignan una pieza, y al administrador y a la supervisora
 // cuando la artesana toca "Estoy enterada". Aquí: activarlos en este teléfono, renovarlos al entrar y quitarlos al salir.
 'use strict';
 
