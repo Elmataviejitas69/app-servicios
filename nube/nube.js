@@ -302,6 +302,7 @@ function pintarBarra(perfil) {
     ...(perfil.rol === 'supervisora' ? [['#/notificaciones', 'notificaciones', 'Notificaciones']] : []),
     ...(['admin', 'lector'].includes(perfil.rol) ? [['#/cobros', 'cobros', 'Por cobrar'], ['#/entregadas', 'entregadas', 'Entregadas'], ['#/compras', 'compras', 'Compras']] : []),
     ...(perfil.rol === 'admin' ? [['#/config', 'config', 'Configuración'], ['#/admin', 'admin', 'Administración']] : []),
+    ['#/perfil', 'perfil', 'Mi perfil'],
   ].map(([h, r, t]) => `<a href="${h}" data-ruta="${r}">${t}</a>`).join('') : '';
   pintarTabs(perfil, [...menu.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.dataset.ruta, a.textContent]));
   document.getElementById('sync').hidden = !perfil;
@@ -331,6 +332,7 @@ const ICONOS = {
   nueva: '<path d="M12 5v14M5 12h14"/>',
   salir: '<path d="M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h9"/>',
   notificaciones: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  perfil: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
   buscar: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
 };
 const icono = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONOS[n] || ''}</svg>`;
@@ -347,9 +349,8 @@ function pintarTabs(perfil, items) {
   const centro = puede('recibir') ? `<a href="#/nueva" class="tab-nueva" data-ruta="nueva" aria-label="Recibir pieza">${icono('nueva')}</a>` : '';
   tabs.innerHTML = principales.slice(0, 2).map(tab).join('') + centro + principales.slice(2).map(tab).join('')
     + `<button type="button" data-ruta="mas" data-abrir-mas>${icono('mas')}<span>Más</span></button>`;
-  const inicial = (perfil.nombre || perfil.correo || '?').trim().charAt(0).toUpperCase();
   hoja.innerHTML = `<div class="hoja-asa"></div>
-    <div class="hoja-perfil"><span class="avatar">${esc(inicial)}</span><div><b>${esc(perfil.nombre || perfil.correo)}</b><div class="tenue chica">${esc(ROL_TXT[perfil.rol])}</div></div></div>
+    <a href="#/perfil" class="hoja-perfil" data-ruta="perfil-foto">${fotoPerfil(perfil, 'avatar')}<div><b>${esc(perfil.nombre || perfil.correo)}</b><div class="tenue chica">${esc(ROL_TXT[perfil.rol])} · Mi perfil ›</div></div></a>
     ${resto.length ? `<nav class="hoja-lista">${resto.map(([h, r, t]) => `<a href="${h}" data-ruta="${r}">${icono(r)}<span>${esc(t)}</span><i>›</i></a>`).join('')}</nav>` : ''}
     <button type="button" class="hoja-salir" data-salir-hoja>${icono('salir')}<span>Cerrar sesión</span></button>`;
 }
@@ -360,7 +361,7 @@ document.getElementById('tabs').addEventListener('click', (e) => {
 });
 document.getElementById('hoja-mas').addEventListener('click', (e) => {
   const hoja = e.currentTarget;
-  if (e.target === hoja || e.target.closest('.hoja-lista a')) hoja.close(); // tocar fuera o elegir una opción
+  if (e.target === hoja || e.target.closest('.hoja-lista a, .hoja-perfil')) hoja.close(); // tocar fuera o elegir una opción
   if (e.target.closest('[data-salir-hoja]')) { hoja.close(); document.getElementById('salir').click(); }
 });
 function marcarTab(ruta) {
@@ -630,6 +631,82 @@ async function pintarBitacora(mas = false) {
   p.querySelector('#mas-bitacora').hidden = filas.length < 50;
 }
 
+// ---------- Mi perfil (todas las cuentas): su nombre y su foto ----------
+// La foto se recorta cuadrada y se achica en el teléfono (256 px) antes de subirla; se guarda en su perfil.
+function fotoPerfil(p, clase = 'foto-perfil') {
+  const inicial = String(p?.nombre || p?.correo || '?').trim().charAt(0).toUpperCase();
+  return p?.foto && /^data:image\/(jpeg|webp);base64,/.test(p.foto)
+    ? `<span class="${clase} con-foto"><img src="${esc(p.foto)}" alt=""></span>`
+    : `<span class="${clase}">${esc(inicial)}</span>`;
+}
+function achicarFoto(archivo, lado = 256) {
+  return new Promise((ok, mal) => {
+    const url = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.onload = () => {
+      const m = Math.min(img.naturalWidth, img.naturalHeight);
+      const c = document.createElement('canvas');
+      c.width = c.height = lado;
+      c.getContext('2d').drawImage(img, (img.naturalWidth - m) / 2, (img.naturalHeight - m) / 2, m, m, 0, 0, lado, lado);
+      URL.revokeObjectURL(url);
+      let calidad = 0.85, datos = c.toDataURL('image/jpeg', calidad);
+      while (datos.length > 140000 && calidad > 0.4) { calidad -= 0.15; datos = c.toDataURL('image/jpeg', calidad); }
+      ok(datos);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No se pudo leer la foto. Prueba con otra.')); };
+    img.src = url;
+  });
+}
+function vistaPerfil() {
+  let foto = null; // null = sin cambio; '' = quitar; 'data:…' = nueva
+  const pinta = () => {
+    const vista = { ...yo, foto: foto === null ? yo.foto : foto || null };
+    $('#pf-foto').innerHTML = fotoPerfil(vista, 'perfil-grande');
+    $('#pf-quitar').hidden = !vista.foto;
+  };
+  app.innerHTML = `<div id="mi-perfil" class="panel perfil-caja">
+    <h1>Mi perfil</h1>
+    <p class="tenue">Tu nombre y tu foto salen en Inicio y en el menú. Los demás datos de tu cuenta los cambia la dueña.</p>
+    <div class="perfil-foto-fila">
+      <div id="pf-foto"></div>
+      <div class="fila">
+        <label class="boton">Elegir foto<input type="file" id="pf-archivo" accept="image/*" hidden></label>
+        <button type="button" class="boton peligro" id="pf-quitar">Quitar foto</button>
+      </div>
+    </div>
+    <form id="pf-form" class="separa">
+      <label>Tu nombre<input id="pf-nombre" required minlength="2" maxlength="60" autocomplete="name" value="${esc(yo.nombre || '')}" placeholder="Cómo quieres que te saluden"></label>
+      <p class="tenue chica separa">Correo: ${esc(yo.correo || '')} · Permiso: ${esc(ROL_TXT[yo.rol] || yo.rol)}</p>
+      <div class="fila fin separa"><button class="boton primario" id="pf-guardar">Guardar</button></div>
+    </form></div>`;
+  pinta();
+  $('#pf-archivo').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try { foto = await achicarFoto(f); pinta(); aviso('Foto lista. Toca «Guardar» para quedarte con ella.'); } catch (err) { aviso(err.message, 'roja'); }
+  });
+  $('#pf-quitar').addEventListener('click', () => { foto = ''; pinta(); });
+  $('#pf-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!navigator.onLine) return aviso('Para cambiar tu perfil necesitas internet.', 'roja');
+    const b = $('#pf-guardar');
+    b.disabled = true; b.textContent = 'Guardando…';
+    try {
+      const r = await rest('/rpc/actualizar_mi_perfil', { method: 'POST', body: JSON.stringify({ p_nombre: $('#pf-nombre').value, p_foto: foto }) });
+      yo = { ...yo, nombre: r.nombre, foto: r.foto };
+      localStorage.setItem(CLAVE_PERFIL, JSON.stringify(yo));
+      equipo.set(yo.id, { ...(equipo.get(yo.id) || {}), id: yo.id, nombre: r.nombre });
+      pintarBarra(yo); marcarTab('perfil');
+      document.querySelectorAll('#menu a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === 'perfil'));
+      foto = null;
+      aviso('Listo, se guardó tu perfil.', 'ok');
+      vistaPerfil();
+    } catch (err) { aviso(err.message, 'roja'); b.disabled = false; b.textContent = 'Guardar'; }
+  });
+  return null; // no se repinta sola (para no borrar lo que está escribiendo)
+}
+
 // ---------- rutas ----------
 let repintar = null; // vista actual: se vuelve a pintar al llegar datos nuevos
 function navegar() {
@@ -646,6 +723,7 @@ function navegar() {
     [/^\/compras$/, () => (puede('dinero') ? vistaCompras() : (location.hash = '#/')), 'compras'],
     [/^\/config$/, () => (yo.rol === 'admin' ? vistaConfig() : (location.hash = '#/')), 'config'],
     [/^\/admin$/, () => (yo.rol === 'admin' ? pantallaAdmin() : (location.hash = '#/')), 'admin'],
+    [/^\/perfil$/, () => vistaPerfil(), 'perfil'],
     [/^\/notificaciones$/, () => (yo.rol === 'supervisora' ? vistaNotificaciones() : (location.hash = '#/')), 'notificaciones'],
   ];
   cerrarModal();
@@ -791,7 +869,7 @@ async function iniciar(enlace = leerEnlaceCorreo()) {
   let perfil = null;
   try {
     const usuario = await authHttp('GET', '/user', null, await token());
-    [perfil] = await rest(`/perfiles?id=eq.${usuario.id}&select=id,correo,nombre,rol,activo`);
+    [perfil] = await rest(`/perfiles?id=eq.${usuario.id}&select=id,correo,nombre,rol,activo,foto`);
     if (!perfil || !perfil.activo) return sesionTerminada('Tu usuario no está activo. Pide al administrador que lo active.');
     const anterior = JSON.parse(localStorage.getItem(CLAVE_PERFIL) || 'null');
     if (anterior && anterior.id !== perfil.id) await borrarLocal(); // otro usuario en este teléfono

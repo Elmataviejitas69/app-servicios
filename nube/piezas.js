@@ -164,12 +164,13 @@ function vistaTablero() {
   if (p.get('vista')) localStorage.setItem('vista-tablero', vista);
   const h = new Date().getHours();
   const saludo = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
-  const nombre = String(yo.nombre || '').trim().split(' ')[0];
+  const nombre = String(yo.nombre || '').trim();
   const hoy = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
   app.innerHTML = `
     <section class="portada">
       <div class="portada-cab">
-        <div><p class="portada-saludo">${esc(saludo)}${nombre ? ', ' + esc(nombre) : ''}</p><p class="portada-fecha">${esc(hoy)}</p></div>
+        <a href="#/perfil" class="portada-yo" aria-label="Mi perfil">${fotoPerfil(yo, 'portada-avatar')}</a>
+        <div class="portada-texto"><p class="portada-saludo">${esc(saludo)}${nombre ? ', ' + esc(nombre) : ''}</p><p class="portada-fecha">${esc(hoy)}</p></div>
         ${puede('recibir') ? '<a class="boton portada-recibir" href="#/nueva">+ Recibir pieza</a>' : ''}
       </div>
       <h1>${artesana ? 'Mis trabajos' : 'Piezas en proceso'} <span id="cuantas"></span></h1>

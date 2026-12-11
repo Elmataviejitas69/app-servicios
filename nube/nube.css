@@ -147,3 +147,20 @@ body.con-camara { overflow: hidden; }
 .aviso-acciones { display: flex; gap: .35rem; }
 @media (hover: none) { .aviso-acciones { display: none; } } /* en el teléfono se desliza; en la computadora, botones */
 @media (hover: hover) { .solo-tactil { display: none; } }
+
+/* Mi perfil: foto redonda con costura punteada (igual que la portada) */
+.foto-perfil, .portada-avatar, .perfil-grande { display: grid; place-items: center; flex: none; border-radius: 50%; overflow: hidden; background: var(--marca); color: #fff; font-weight: 500; }
+.foto-perfil img, .portada-avatar img, .perfil-grande img, .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar.con-foto { overflow: hidden; padding: 0; }
+.portada-cab { align-items: center; }
+.portada-yo { position: relative; flex: none; display: block; border-radius: 50%; }
+.portada-avatar { width: 54px; height: 54px; font-size: 1.35rem; background: rgba(255, 255, 255, .16); border: 2px solid rgba(255, 255, 255, .9); }
+.portada-yo::after { content: ""; position: absolute; inset: -6px; border: 1.5px dashed rgba(255, 255, 255, .55); border-radius: 50%; pointer-events: none; }
+.portada-texto { flex: 1 1 auto; min-width: 0; }
+.portada-saludo { overflow-wrap: anywhere; }
+.perfil-caja { max-width: 560px; }
+.perfil-foto-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 1.2rem; margin: 1rem 0 .4rem; }
+#pf-foto { position: relative; border-radius: 50%; }
+#pf-foto::after { content: ""; position: absolute; inset: -7px; border: 1.5px dashed color-mix(in srgb, var(--marca) 55%, #fff); border-radius: 50%; pointer-events: none; }
+.perfil-grande { width: 104px; height: 104px; font-size: 2.4rem; box-shadow: 0 0 0 3px #fff; }
+.hoja-perfil { color: inherit; text-decoration: none; }
