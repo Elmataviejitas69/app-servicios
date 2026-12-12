@@ -223,7 +223,8 @@ function vistaTablero() {
     if (vista === 'entrega') caja.innerHTML = `${arriba}<div class="rejilla-tarjetas">${lista.map((u) => tarjetaPieza(u, true)).join('')}</div>`;
     else if (vista === 'lista') caja.innerHTML = arriba + listaAgrupada(lista);
     else {
-      const columnas = estatusOrdenados().filter((e) => e.tipo !== 'entregada' && (e.activo !== false || lista.some((u) => u.estatus_id === e.id)));
+      const columnas = estatusOrdenados().filter((e) => e.tipo !== 'entregada' && (e.activo !== false || lista.some((u) => u.estatus_id === e.id))
+        && (e.tipo !== 'garantia' || lista.some((u) => u.estatus_id === e.id))); // la columna «Garantía» solo sale si hay piezas en garantía
       const sin = lista.filter((u) => !columnas.some((e) => e.id === u.estatus_id));
       caja.innerHTML = `${arriba}<div class="tablero">${columnas.map((e) => {
         const de = lista.filter((u) => u.estatus_id === e.id);
@@ -264,7 +265,8 @@ function pintarAvisosTablero(artesana) {
 
 // Vista "Lista" (oficina): renglones agrupados por estatus, cada grupo se puede plegar.
 function listaAgrupada(lista) {
-  const grupos = estatusOrdenados().filter((e) => e.tipo !== 'entregada').map((e) => ({ e, l: lista.filter((u) => u.estatus_id === e.id) }));
+  const grupos = estatusOrdenados().filter((e) => e.tipo !== 'entregada').map((e) => ({ e, l: lista.filter((u) => u.estatus_id === e.id) }))
+    .filter((g) => g.e.tipo !== 'garantia' || g.l.length);
   const sin = lista.filter((u) => !grupos.some((g) => g.e.id === u.estatus_id));
   if (sin.length) grupos.push({ e: { nombre: 'Sin estatus', color: '#999999' }, l: sin });
   const cliente = puede('cliente');
@@ -448,6 +450,10 @@ const tituloHistorial = (h) => (!h.estatus_id && h.estatus_nombre === 'Enterada'
   : !h.estatus_id && h.estatus_nombre === 'Calidad enterada' ? '✓ Supervisora enterada (revisar calidad)'
   : !h.estatus_id && h.estatus_nombre === 'Entrega enterada' ? '✓ Recepción enterada (lista para entregar)'
   : !h.estatus_id && h.estatus_nombre === 'Urgencia' ? '⚠ Urgencia'
+  : !h.estatus_id && h.estatus_nombre === 'Garantía cubierta' ? '✓ Garantía cubierta'
+  : !h.estatus_id && h.estatus_nombre === 'Garantía no cubierta' ? '✗ Garantía no cubierta'
+  : !h.estatus_id && h.estatus_nombre === 'Garantía asignada' ? '✓ Garantía asignada'
+  : D.estatus.get(h.estatus_id)?.tipo === 'garantia' ? '↩ Regresó por garantía'
   : D.estatus.get(h.estatus_id)?.nombre || h.estatus_nombre || 'Nota');
 const quienHistorial = (h) => (!h.creado_por ? '' : h.creado_por === yo.id ? 'tú' : yo.rol === 'editor' ? '' : nombrePersona(h.creado_por));
 // El cambio más reciente de la pieza (estatus, nota, asignación, corrección…), para la lista de Piezas.
@@ -462,6 +468,141 @@ function renglonHistorial(h) {
   return `<li${sistema ? ' class="tenue"' : ''}><div><strong>${esc(titulo)}</strong> <span class="tenue">${fFecha(h.fecha)}${quien ? ' · ' + esc(quien) : ''}</span>${pendiente(h)}</div>
     ${h.comentario ? `<div>${esc(h.comentario)}</div>` : ''}
     ${h.creado_en && !h._pendiente ? `<div class="tenue chica">Registrado ${esc(horaRegistro(h.creado_en))}</div>` : ''}</li>`;
+}
+
+// ---------- Garantía: una pieza ENTREGADA regresa ----------
+// Recepción (o el administrador) toca «Regresó por garantía» (motivo y fotos): pasa al estatus «Garantía», sin tocar el cobro.
+// El administrador decide si la cubre. No cubre: vuelve a «Entregada» con el motivo. Sí cubre: la supervisora la asigna
+// (a la misma artesana u otra) y sigue el flujo normal. Sin plazo por fecha. El servidor revisa lo mismo (proteger_garantia).
+const enGarantia = (u) => estatusDe(u)?.tipo === 'garantia';
+const ultimaGarantia = (u) => vivos('historial').filter((h) => h.unidad_id === u.id && D.estatus.get(h.estatus_id)?.tipo === 'garantia')
+  .sort((a, b) => String(b.creado_en || '9').localeCompare(String(a.creado_en || '9')))[0] || null;
+// ¿Está en garantía y el administrador todavía no dice si la cubre? (igual que garantia_pendiente en el servidor)
+function garantiaPendiente(u) {
+  if (!enGarantia(u)) return false;
+  const g = ultimaGarantia(u);
+  const desde = String(g?.creado_en || '9999');
+  return !vivos('historial').some((h) => h.unidad_id === u.id && !h.estatus_id && h.estatus_nombre === 'Garantía cubierta'
+    && String(h.creado_en || '9999') >= desde);
+}
+function bloqueGarantia(u) {
+  if (!enGarantia(u)) return '';
+  const g = ultimaGarantia(u), pend = garantiaPendiente(u), admin = puede('editar');
+  const motivo = g?.comentario ? `<div>${esc(g.comentario)}</div>` : '';
+  const cuando = g ? `<div class="tenue chica">Regresó el ${esc(fFecha(g.fecha))}${g.creado_por && yo.rol !== 'editor' ? ' · registró ' + esc(nombrePersona(g.creado_por)) : ''}</div>` : '';
+  let accion;
+  if (pend) {
+    accion = admin ? '<div class="fila separa"><button type="button" class="boton verde" id="g-cubre">Sí cubre la garantía</button><button type="button" class="boton peligro" id="g-no-cubre">No cubre</button></div>'
+      : '<p class="tenue chica separa">Esperando la decisión del administrador sobre si la garantía cubre.</p>';
+  } else if (puede('asignar')) {
+    accion = `<div class="fila separa"><label>La garantía sí cubre. Asignar a<select id="g-artesana">${opcionesArtesanas(u.asignado_a)}</select></label>
+      <button type="button" class="boton primario" id="g-asignar">Asignar para la garantía</button></div>
+      <p class="tenue chica">Puede ser la misma artesana u otra. Le llega el aviso y confirma con «Estoy enterada».</p>`;
+  } else {
+    accion = `<p class="tenue chica separa">La garantía sí cubre. ${yo.rol === 'editor' ? 'Corrige lo que dice el motivo y avánzala como siempre.' : 'La supervisora la asigna a una artesana.'}</p>`;
+  }
+  return `<div class="alerta separa"><b>↩ Pieza en garantía</b>${motivo}${cuando}${accion}</div>`;
+}
+function registrarGarantia(u, alTerminar) {
+  const g = estatusOrdenados().find((e) => e.tipo === 'garantia' && e.activo !== false);
+  if (!g) return aviso('No hay un estatus de tipo «Garantía». Pídele al administrador que lo cree en Configuración.', 'roja');
+  const fotos = [];
+  const m = abrirModal(`<h2>Regresó por garantía</h2>
+    <p><b class="mono">${esc(u.folio || 'Sin folio')}</b> · ${vehiculo(u)}</p>
+    <p class="tenue chica">La pieza pasa a ${etiquetaEstatus(g)}. El precio y el cobro no cambian. Se le avisa al administrador y a la supervisora.</p>
+    <form id="f-gar" class="rejilla">
+      <label class="ancho">Motivo *<textarea name="motivo" placeholder="Ej. Se despegó el asa a los 10 días"></textarea></label>
+      <div class="ancho campo-fotos"><span class="etiqueta-campo">Fotos de cómo regresa</span>
+        <div class="fila"><button type="button" class="boton" id="g-camara">Tomar fotos</button>
+          <label class="boton">Elegir de la galería<input type="file" id="g-galeria" accept="image/*" multiple hidden></label></div>
+        <div class="miniaturas-nuevas" id="g-fotos"></div></div>
+      <div class="fila fin ancho"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario">Registrar garantía</button></div>
+    </form>`);
+  const pintarFotos = () => {
+    fotos.forEach((x) => { x.url ||= URL.createObjectURL(x.archivo); });
+    $('#g-fotos', m).innerHTML = fotos.length ? fotos.map((x, i) => `<button type="button" data-quitar-foto="${i}" aria-label="Quitar foto ${i + 1}"><img src="${x.url}" alt=""><span>×</span></button>`).join('')
+      + `<span class="tenue chica">${fotos.length} foto${fotos.length === 1 ? '' : 's'}</span>` : '';
+  };
+  $('#g-camara', m).addEventListener('click', async () => { for (const a of await tomarVariasFotos()) fotos.push({ archivo: a }); pintarFotos(); });
+  $('#g-galeria', m).addEventListener('change', (e) => { for (const a of e.target.files) fotos.push({ archivo: a }); e.target.value = ''; pintarFotos(); });
+  $('#g-fotos', m).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-quitar-foto]');
+    if (!b) return;
+    const [x] = fotos.splice(Number(b.dataset.quitarFoto), 1);
+    if (x?.url) URL.revokeObjectURL(x.url);
+    pintarFotos();
+  });
+  $('[data-cancelar]', m).onclick = cerrarModal;
+  $('#f-gar', m).addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    const motivo = f.motivo.value.trim();
+    if (!motivo) { f.motivo.classList.add('falta'); f.motivo.focus(); return aviso('Escribe el motivo de la garantía.', 'roja'); }
+    if (!fotos.length && !confirm('No tomaste fotos de cómo regresa la pieza. ¿Registrar la garantía sin fotos?')) return;
+    if (f.dataset.guardando) return;
+    f.dataset.guardando = '1';
+    $$('button', f).forEach((b) => (b.disabled = true));
+    try {
+      await registrarAvance(u, g.id, hoyISO(), 'Motivo: ' + motivo);
+      for (const { archivo: a } of fotos) {
+        try { await guardarFoto(u.id, await reducirImagen(a), a.name.replace(/\.\w+$/, '') + '.jpg', 'garantia'); } catch (e) { aviso(e.message, 'roja'); }
+      }
+      fotos.forEach((x) => x.url && URL.revokeObjectURL(x.url));
+      cerrarModal();
+      aviso(navigator.onLine ? 'Garantía registrada. El administrador y la supervisora reciben el aviso.' : 'Guardada en el teléfono. Los avisos salen cuando haya internet.', 'ok');
+      alTerminar?.();
+    } catch (e) { aviso(e.message, 'roja'); delete f.dataset.guardando; $$('button', f).forEach((b) => (b.disabled = false)); }
+  });
+}
+// Administrador: ¿la garantía cubre o no?
+function decidirGarantia(u, cubre, alTerminar) {
+  const entregada = estatusOrdenados().find((e) => e.tipo === 'entregada' && e.activo !== false);
+  if (!cubre && !entregada) return aviso('No hay un estatus de tipo «Entregada» para regresarla.', 'roja');
+  const m = abrirModal(`<h2>${cubre ? 'La garantía sí cubre' : 'La garantía no cubre'}</h2>
+    <p><b class="mono">${esc(u.folio || 'Sin folio')}</b> · ${vehiculo(u)}</p>
+    <p>${cubre ? 'La supervisora recibe el aviso para asignarla a una artesana (la misma u otra). No se cobra de nuevo.'
+      : `La pieza regresa a ${etiquetaEstatus(entregada)} y queda registrado el motivo en el historial.`}</p>
+    <label class="separa">${cubre ? 'Nota (opcional)' : 'Motivo *'}<textarea id="dg-nota" placeholder="${cubre ? 'Ej. Defecto de mano de obra' : 'Ej. Daño por mal uso'}"></textarea></label>
+    <div class="fila fin separa"><button type="button" class="boton" data-cancelar>Cancelar</button><button type="button" class="boton primario" id="dg-si">${cubre ? 'Sí, cubrir' : 'Sí, no cubre'}</button></div>`);
+  $('[data-cancelar]', m).onclick = cerrarModal;
+  $('#dg-si', m).onclick = async () => {
+    const nota = $('#dg-nota', m).value.trim();
+    if (!cubre && !nota) return aviso('Escribe el motivo de que no cubra.', 'roja');
+    $('#dg-si', m).disabled = true;
+    try {
+      await guardar('historial', { id: crypto.randomUUID(), unidad_id: u.id, estatus_id: null, estatus_nombre: cubre ? 'Garantía cubierta' : 'Garantía no cubierta',
+        fecha: hoyISO(), comentario: nota || 'El administrador aprobó la garantía', borrado: false }, 'avance');
+      if (!cubre) await registrarAvance(u, entregada.id, hoyISO(), 'Regresa a Entregada: la garantía no cubre');
+      cerrarModal();
+      aviso(cubre ? (navigator.onLine ? 'Garantía cubierta. La supervisora recibe el aviso para asignarla.' : 'Guardado en el teléfono. El aviso sale cuando haya internet.') : 'La pieza regresó a Entregada y quedó el motivo.', 'ok');
+      alTerminar?.();
+    } catch (e) { aviso(e.message, 'roja'); $('#dg-si', m).disabled = false; }
+  };
+}
+// Supervisora (o administrador): asignar la garantía ya aprobada a la misma artesana o a otra.
+function asignarGarantia(u, nueva, alTerminar) {
+  if (!nueva) return aviso('Elige a la artesana.', 'roja');
+  const misma = nueva === u.asignado_a;
+  const m = abrirModal(`<h2>Confirmar asignación de la garantía</h2>
+    <p>¿Asignar la garantía de <b>${esc(u.folio || 'Sin folio')} · ${vehiculo(u) || 'Pieza'}</b> a <b>${esc(nombrePersona(nueva))}</b>${misma ? ' (la misma artesana que la tenía)' : ''}?</p>
+    <p class="tenue chica">Le llegará un aviso y tendrá que tocar «Estoy enterada».</p>
+    <div class="fila fin separa"><button type="button" class="boton" data-cancelar>Cancelar</button><button type="button" class="boton primario" id="ag-si">Sí, asignar</button></div>`);
+  $('[data-cancelar]', m).onclick = cerrarModal;
+  $('#ag-si', m).onclick = async () => {
+    $('#ag-si', m).disabled = true;
+    try {
+      if (misma) {
+        await guardar('historial', { id: crypto.randomUUID(), unidad_id: u.id, estatus_id: null, estatus_nombre: 'Garantía asignada', fecha: hoyISO(),
+          comentario: `Se asignó a ${nombrePersona(nueva)} para atender la garantía`, borrado: false }, 'avance');
+      } else {
+        await guardar('unidades', { id: u.id, asignado_a: nueva });
+      }
+      await reflejarLocal('unidades', { id: u.id, enterada_en: null }); // el servidor también la deja "sin confirmar"
+      cerrarModal();
+      aviso(`Asignada a ${nombrePersona(nueva)}. Le llegará el aviso.`, 'ok');
+      alTerminar?.();
+    } catch (e) { aviso(e.message, 'roja'); $('#ag-si', m).disabled = false; }
+  };
 }
 
 let piezaBuscada = null; // pieza que se fue a buscar al servidor (solo una vez por visita)
@@ -495,11 +636,13 @@ function vistaPieza(id) {
     ${esNuevaParaMi(u) ? `<div class="aviso-nuevas separa${urg ? ' urg-' + urg : ''}"><span class="punto-rojo"></span><div><b>${u.asignado_antes && u.asignado_antes !== yo.id ? 'Te reasignaron esta pieza.' : 'Te asignaron esta pieza.'}</b>${urg ? ` <b>${u.urgente ? 'Es URGENTE.' : 'Entrega muy cercana.'}</b> Entrega: ${esc(cuandoEntrega(u))}.` : ''} Revisa el trabajo y las fotos, y confirma que estás enterada.</div><button type="button" class="boton primario" id="b-enterada">Estoy enterada</button></div>` : ''}
     ${yo.rol === 'editor' && !retirada && u.asignado_antes && u.asignado_antes !== yo.id ? `<p class="alerta separa">Esta pieza se te reasignó${nombrePersona(u.asignado_antes) ? `: antes la tenía <b>${esc(nombrePersona(u.asignado_antes))}</b>` : ''}. Revisa el historial para ver lo que ya se hizo.</p>` : ''}
     ${u.archivada ? '<p class="alerta separa">Pieza archivada: no aparece en el tablero.</p>' : ''}
+    ${bloqueGarantia(u)}
     <div class="entre separa">
       <div><h1><span class="mono">${esc(u.folio || 'Sin folio')}</span> · ${vehiculo(u) || 'Pieza'}${pendiente(u)}</h1>
         <p>${etiquetaEstatus(est)} ${pildoraDias(dias(u.fecha_ingreso, u.fecha_entrega || undefined))} ${pildoraEntrega(u)}</p></div>
       <div class="fila">
         ${puede('avance') && mia ? '<button class="boton primario" id="b-mover">Avance / nota</button>' : ''}
+        ${puede('garantia') && est?.tipo === 'entregada' && !u.archivada ? '<button class="boton" id="b-garantia">Regresó por garantía</button>' : ''}
         ${puede('dinero') ? '<button class="boton" id="b-nota">Nota de recepción</button><button class="boton verde" id="b-compartir">Compartir avance</button>' : ''}
         ${puede('corregir') ? '<button class="boton" id="b-editar">Editar</button>' : ''}
         ${admin ? `<button class="boton" id="b-archivar">${u.archivada ? 'Desarchivar' : 'Archivar'}</button>
@@ -513,10 +656,10 @@ function vistaPieza(id) {
           ${dato('No. de serie', u.vin && `<span class="mono">${esc(u.vin)}</span>`)}
           ${dato('Trabajo', esc(u.trabajo))}${dato('Cómo llegó', esc(u.notas))}
           ${dato('Recibida', fFecha(u.fecha_ingreso))}${dato('Entrega prometida', fFecha(u.fecha_promesa))}${dato('Terminada', fFecha(u.fecha_terminacion))}${dato('Entregada', fFecha(u.fecha_entrega))}
-          ${yo.rol === 'editor' ? '' : `<div><dt>Artesana</dt><dd>${puede('asignar') ? `<select id="s-artesana">${opcionesArtesanas(u.asignado_a)}</select>` : esc(nombrePersona(u.asignado_a)) || 'Sin asignar'}<div class="confirmacion">${estadoConfirmacion(u)}</div>${u.asignado_antes && u.asignado_antes !== u.asignado_a && !u.retiro_visto_en && nombrePersona(u.asignado_antes) ? `<div class="tenue chica">${esc(nombrePersona(u.asignado_antes))} todavía no ve que se le quitó.</div>` : ''}</dd></div>`}
+          ${yo.rol === 'editor' ? '' : `<div><dt>Artesana</dt><dd>${puede('asignar') ? `<select id="s-artesana"${garantiaPendiente(u) ? ' disabled title="La garantía espera la decisión del administrador"' : ''}>${opcionesArtesanas(u.asignado_a)}</select>` : esc(nombrePersona(u.asignado_a)) || 'Sin asignar'}<div class="confirmacion">${estadoConfirmacion(u)}</div>${u.asignado_antes && u.asignado_antes !== u.asignado_a && !u.retiro_visto_en && nombrePersona(u.asignado_antes) ? `<div class="tenue chica">${esc(nombrePersona(u.asignado_antes))} todavía no ve que se le quitó.</div>` : ''}</dd></div>`}
         </dl></section>
         <section class="panel"><h2>Fotos (${fotos.length})</h2>
-          ${ETAPAS_FOTO.map(({ e, titulo, vacio }) => {
+          ${ETAPAS_FOTO.filter((x) => x.e !== 'garantia' || fotosDeEtapa(id, 'garantia').length || enGarantia(u)).map(({ e, titulo, vacio }) => {
             const lista = fotosDeEtapa(id, e);
             // La artesana solo agrega fotos de avance; ingreso y entrega los suben la oficina y la supervisora.
             const sube = puede('fotos') && mia && (e === 'avance' || yo.rol !== 'editor');
@@ -556,6 +699,10 @@ function vistaPieza(id) {
   $('#b-editar')?.addEventListener('click', () => editarPieza(u, repintar));
   $('#b-cobro')?.addEventListener('click', () => editarCobro(u, repintar));
   $('#b-liquidar')?.addEventListener('click', () => liquidar(u, repintar));
+  $('#b-garantia')?.addEventListener('click', () => registrarGarantia(u, repintar));
+  $('#g-cubre')?.addEventListener('click', () => decidirGarantia(u, true, repintar));
+  $('#g-no-cubre')?.addEventListener('click', () => decidirGarantia(u, false, repintar));
+  $('#g-asignar')?.addEventListener('click', () => asignarGarantia(u, $('#g-artesana').value || null, repintar));
   if (puede('dinero')) activarComprasUnidad(u, repintar);
   $('#b-enterada')?.addEventListener('click', async (e) => { e.target.disabled = true; await confirmarEnterada(u); repintar(); });
   $('#b-retiro')?.addEventListener('click', async (e) => { e.target.disabled = true; await confirmarRetiro(u); location.hash = '#/'; });

@@ -32,6 +32,7 @@ const PERMISOS = {
   dinero: ['admin', 'lector'],             // precios, anticipos, saldos, compras
   cobrar: ['admin', 'lector'],             // liquidar saldos
   editar: ['admin'],                       // cobro completo, archivar, eliminar, compras, configuración
+  garantia: ['admin', 'lector'],           // registrar que una pieza entregada regresó por garantía (decidir si cubre: solo admin)
 };
 const puede = (accion) => (PERMISOS[accion] || []).includes(yo?.rol);
 const pendiente = (f) => (f?._pendiente ? ' <span class="pastilla pend" title="Se sube cuando haya internet">por subir</span>' : '');
@@ -46,6 +47,7 @@ const ETAPAS_FOTO = [
   { e: 'ingreso', titulo: 'Fotos de ingreso', vacio: 'Sin fotos de cómo llegó.' },
   { e: 'avance', titulo: 'Fotos de avance', vacio: 'Todavía sin fotos del trabajo.' },
   { e: 'entrega', titulo: 'Fotos de entrega', vacio: 'Se toman al entregar la pieza.' },
+  { e: 'garantia', titulo: 'Fotos de garantía', vacio: 'Se toman cuando la pieza regresa por garantía.' },
 ];
 const fotosDeEtapa = (id, etapa) => fotosDe(id).filter((f) => (f.etapa || 'avance') === etapa);
 const opcionesAgencias = (sel) => vivos('agencias').filter((a) => a.activa !== false || a.id === sel).sort((a, b) => a.nombre.localeCompare(b.nombre))
@@ -200,6 +202,7 @@ function activarFotos(el) { $$('img[data-foto]', el).forEach((i) => (observador 
 const TIPOS_POR_ROL = { lector: ['inicio', 'entregada'], editor: ['inicio', 'proceso', 'bunker'] };
 const yaLaRecogieron = (u) => ['lista', 'entregada'].includes(estatusDe(u)?.tipo);
 function estatusPermitido(e, u) {
+  if (e.tipo === 'garantia') return false; // «Garantía» solo se pone con el botón «Regresó por garantía» (piezas.js)
   const tipos = TIPOS_POR_ROL[yo?.rol];
   if (!tipos) return true;
   if (yo.rol === 'editor' && yaLaRecogieron(u)) return false;
