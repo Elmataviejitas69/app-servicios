@@ -237,9 +237,9 @@ function vistaTablero() {
     const b = e.target.closest('[data-mover]');
     if (b) { e.stopPropagation(); return moverEstatus(D.unidades.get(b.dataset.mover), pintar); }
     const ent = e.target.closest('[data-enterada]');
-    if (ent) { e.stopPropagation(); ent.disabled = true; return confirmarEnterada(D.unidades.get(ent.dataset.enterada)).then(pintar); }
+    if (ent) { e.stopPropagation(); ent.disabled = true; return confirmarEnterada(D.unidades.get(ent.dataset.enterada)).then(pintar, (err) => { aviso(err.message, 'roja'); ent.disabled = false; }); }
     const ret = e.target.closest('[data-retiro]');
-    if (ret) { e.stopPropagation(); ret.disabled = true; return confirmarRetiro(D.unidades.get(ret.dataset.retiro)).then(pintar); }
+    if (ret) { e.stopPropagation(); ret.disabled = true; return confirmarRetiro(D.unidades.get(ret.dataset.retiro)).then(pintar, (err) => { aviso(err.message, 'roja'); ret.disabled = false; }); }
     const t = e.target.closest('.tarjeta-u, tr[data-id]');
     if (t) location.hash = `#/pieza/${t.dataset.id}`;
   });
@@ -704,8 +704,17 @@ function vistaPieza(id) {
   $('#g-no-cubre')?.addEventListener('click', () => decidirGarantia(u, false, repintar));
   $('#g-asignar')?.addEventListener('click', () => asignarGarantia(u, $('#g-artesana').value || null, repintar));
   if (puede('dinero')) activarComprasUnidad(u, repintar);
-  $('#b-enterada')?.addEventListener('click', async (e) => { e.target.disabled = true; await confirmarEnterada(u); repintar(); });
-  $('#b-retiro')?.addEventListener('click', async (e) => { e.target.disabled = true; await confirmarRetiro(u); location.hash = '#/'; });
+  // Si algo falla, el botón se vuelve a activar y se avisa (antes se quedaba desactivado y la pantalla parecía pegada).
+  $('#b-enterada')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try { await confirmarEnterada(u); } catch (err) { aviso(err.message, 'roja'); e.target.disabled = false; return; }
+    repintar();
+  });
+  $('#b-retiro')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try { await confirmarRetiro(u); } catch (err) { aviso(err.message, 'roja'); e.target.disabled = false; return; }
+    location.hash = '#/';
+  });
   // Asignar o quitar la artesana: siempre se confirma en una ventana (si se cancela, el selector regresa a como estaba).
   $('#s-artesana')?.addEventListener('change', (e) => {
     const sel = e.target, nueva = sel.value || null;

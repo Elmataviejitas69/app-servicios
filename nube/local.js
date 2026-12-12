@@ -33,6 +33,8 @@ function bd() {
       const db = r.result;
       // Si se pide borrar la base (cerrar sesión), esta conexión se cierra para no bloquearlo.
       db.onversionchange = () => { db.close(); bdPromesa = null; };
+      // Celulares y tablets cierran esta conexión al dejar la app en segundo plano o con poca memoria: se vuelve a abrir sola.
+      db.onclose = () => { bdPromesa = null; };
       res(db);
     };
     r.onerror = () => { bdPromesa = null; rej(r.error); };
@@ -41,15 +43,24 @@ function bd() {
 }
 // Ejecuta fn dentro de una transacción y resuelve con lo que regrese fn (ya resuelto) al terminar.
 async function tx(tiendas, modo, fn) {
-  const db = await bd();
-  return new Promise((res, rej) => {
-    const t = db.transaction(tiendas, modo);
-    let salida;
-    t.oncomplete = () => res(salida);
-    t.onerror = () => rej(t.error);
-    t.onabort = () => rej(t.error || new Error('Operación cancelada'));
-    salida = fn(t);
-  });
+  const una = async () => {
+    const db = await bd();
+    return new Promise((res, rej) => {
+      const t = db.transaction(tiendas, modo);
+      let salida;
+      t.oncomplete = () => res(salida);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error || new Error('Operación cancelada'));
+      salida = fn(t);
+    });
+  };
+  try { return await una(); } catch (e) {
+    // «The database connection is closing»: el sistema cerró la base local. Se abre de nuevo y se repite una vez (antes la app
+    // quedaba sin guardar ni sincronizar hasta refrescar la página).
+    if (e?.name !== 'InvalidStateError' && !/connection is closing|database.*closed/i.test(e?.message || '')) throw e;
+    bdPromesa = null;
+    return una();
+  }
 }
 const pedirIDB = (req) => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
 const leerTodo = (tienda) => tx([tienda], 'readonly', (t) => pedirIDB(t.objectStore(tienda).getAll()));
@@ -148,7 +159,7 @@ async function urlFoto(id, tipo = 'id') {
   let reg = await imagenLeer(k);
   if (!reg && navigator.onLine) {
     try {
-      const r = await fetch(`${SB}/functions/v1/fotos?${tipo}=${encodeURIComponent(id)}`, { headers: { apikey: LLAVE, Authorization: `Bearer ${await token()}` } });
+      const r = await conTiempo(`${SB}/functions/v1/fotos?${tipo}=${encodeURIComponent(id)}`, { headers: { apikey: LLAVE, Authorization: `Bearer ${await token()}` } }, 45_000);
       if (!r.ok) return null;
       reg = { k, blob: await r.blob() };
       await imagenPoner(reg);
@@ -163,12 +174,31 @@ async function urlFoto(id, tipo = 'id') {
 // ---------- sincronización ----------
 let enCurso = null;
 let inicioSync = 0;
+let ctlSync = null; // permite cancelar la sincronización en curso si se quedó colgada
+let reintentosSync = 0;
+// Petición con tiempo límite. Con señal débil (o al volver a la app después de dejarla en segundo plano) una petición puede
+// quedarse colgada sin responder ni fallar: antes la sincronización se quedaba en «Sincronizando…» hasta 2 minutos, sin subir
+// cambios ni refrescar la pantalla, y solo se arreglaba refrescando la página.
+function conTiempo(url, opciones = {}, ms = 20_000) {
+  const ctl = new AbortController();
+  const corta = () => ctl.abort();
+  const reloj = setTimeout(corta, ms);
+  ctlSync?.signal.addEventListener('abort', corta, { once: true });
+  return fetch(url, { ...opciones, signal: ctl.signal }).catch((e) => { clearTimeout(reloj); throw e; });
+}
+// Cancela la sincronización que esté colgada y empieza otra.
+function reiniciarSync() {
+  if (enCurso) { try { ctlSync?.abort(); } catch { /* ya terminó */ } enCurso = null; }
+  return sincronizar();
+}
 function sincronizar() {
-  if (enCurso && Date.now() - inicioSync < 120_000) return enCurso;
+  if (enCurso && Date.now() - inicioSync < 60_000) return enCurso;
+  if (enCurso) { try { ctlSync?.abort(); } catch { /* ya terminó */ } enCurso = null; } // la anterior se colgó: se cancela y se empieza de nuevo
   // Sin internet no se "ocupa" la sincronización: si no, al volver la señal se quedaba trabada hasta 2 minutos.
   if (!navigator.onLine || !sesion) { estadoSync.enLinea = navigator.onLine; avisarSync(); return Promise.resolve(); }
   inicioSync = Date.now();
-  enCurso = (async () => {
+  ctlSync = new AbortController();
+  const actual = (async () => {
     estadoSync.enLinea = true;
     estadoSync.sincronizando = true; estadoSync.error = ''; avisarSync();
     try {
@@ -177,35 +207,43 @@ function sincronizar() {
       await bajarCambios();
       estadoSync.ultima = new Date().toISOString();
       await metaPoner('ultima_sync', estadoSync.ultima);
+      reintentosSync = 0;
     } catch (e) {
       // Con "señal" pero sin llegar al servidor (red mala): se trata igual que sin internet.
-      if (e.message === 'Sin conexión') estadoSync.enLinea = false;
-      else estadoSync.error = e.message;
+      if (e.message === 'Sin conexión') {
+        estadoSync.enLinea = false;
+        // Si el aparato dice tener internet (la petición tardó demasiado), se reintenta pronto en vez de esperar al siguiente minuto.
+        if (navigator.onLine && reintentosSync < 3) setTimeout(sincronizar, 8_000 * ++reintentosSync);
+      } else estadoSync.error = e.message;
       if (e.sesionTerminada) await sesionTerminada(e.message);
     } finally {
-      estadoSync.sincronizando = false;
-      estadoSync.pendientes = await contarPendientes().catch(() => estadoSync.pendientes);
-      avisarSync();
-      enCurso = null;
+      // Si esta ya fue reemplazada por otra más nueva, no pisa el estado de la nueva.
+      if (enCurso === actual) {
+        estadoSync.sincronizando = false;
+        estadoSync.pendientes = await contarPendientes().catch(() => estadoSync.pendientes);
+        avisarSync();
+        enCurso = null;
+      }
     }
   })();
-  return enCurso;
+  enCurso = actual;
+  return actual;
 }
 
 async function restSync(metodo, ruta, cuerpo, prefer) {
-  let r;
+  let r, texto;
   try {
-    r = await fetch(`${SB}/rest/v1${ruta}`, {
+    r = await conTiempo(`${SB}/rest/v1${ruta}`, {
       method: metodo,
       headers: { apikey: LLAVE, Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) },
       body: cuerpo ? JSON.stringify(cuerpo) : undefined,
     });
+    if (r.status !== 401) texto = await r.text();
   } catch (e) {
     if (e.sesionTerminada) throw e;
-    throw new Error('Sin conexión');
+    throw new Error('Sin conexión'); // incluye la petición que tardó demasiado y se canceló
   }
   if (r.status === 401) { const e = new Error('La sesión terminó. Vuelve a iniciar sesión.'); e.sesionTerminada = true; throw e; }
-  const texto = await r.text();
   const datos = texto ? JSON.parse(texto) : null;
   if (!r.ok) { const e = new Error(datos?.message || `Error ${r.status}`); e.rechazo = r.status >= 400 && r.status < 500; throw e; }
   return datos;
@@ -248,7 +286,7 @@ async function subirFotos() {
     form.append('archivo', new File([p.blob], p.nombre || 'foto.jpg', { type: p.blob.type || 'image/jpeg' }));
     let r;
     try {
-      r = await fetch(`${SB}/functions/v1/fotos`, { method: 'POST', headers: { apikey: LLAVE, Authorization: `Bearer ${await token()}` }, body: form });
+      r = await conTiempo(`${SB}/functions/v1/fotos`, { method: 'POST', headers: { apikey: LLAVE, Authorization: `Bearer ${await token()}` }, body: form }, 90_000);
     } catch { throw new Error('Sin conexión'); }
     if (r.ok) { await imagenQuitar(p.k); continue; }
     const d = await r.json().catch(() => ({}));
@@ -317,7 +355,9 @@ async function bajarCambios() {
   for (const c of await leerTodo('cola')) aplicarEnMemoria(c.tabla, c.fila); // lo que no subió se sigue viendo
 }
 
-window.addEventListener('online', () => { estadoSync.enLinea = true; avisarSync(); sincronizar(); });
+// Al volver la señal o regresar a la app, una sincronización que lleve rato en curso casi seguro quedó colgada: se reinicia.
+const colgada = () => enCurso && Date.now() - inicioSync > 8_000;
+window.addEventListener('online', () => { estadoSync.enLinea = true; avisarSync(); colgada() ? reiniciarSync() : sincronizar(); });
 window.addEventListener('offline', () => { estadoSync.enLinea = false; avisarSync(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) colgada() ? reiniciarSync() : sincronizar(); });
 setInterval(() => { if (!document.hidden) sincronizar(); }, 60_000);

@@ -65,14 +65,21 @@ function traducirAuth(codigo, msg) {
   };
   return t[codigo] || msg || 'No se pudo completar. Revisa tu conexión.';
 }
+let renovandoToken = null;
 async function token() {
   if (!sesion) return null;
   if (sesion.expires_at - 60 > Date.now() / 1000) return sesion.access_token;
+  // Una sola renovación a la vez: el token de renovación solo sirve una vez, y dos pedidos al mismo tiempo (la sincronización y
+  // una acción del usuario) hacían que el segundo fallara y la app tratara de cerrar la sesión.
+  renovandoToken ||= renovarToken().finally(() => { renovandoToken = null; });
+  return renovandoToken;
+}
+async function renovarToken() {
   let r;
   try {
-    r = await fetch(`${SB}/auth/v1/token?grant_type=refresh_token`, {
+    r = await conTiempo(`${SB}/auth/v1/token?grant_type=refresh_token`, {
       method: 'POST', headers: { apikey: LLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: sesion.refresh_token }),
-    });
+    }, 20_000);
   } catch {
     throw new Error('Sin conexión'); // sin internet: se sigue trabajando con lo del teléfono
   }
@@ -96,16 +103,20 @@ async function sesionTerminada(mensaje) {
   await borrarLocal();
   pantallaLogin(mensaje);
 }
+const MUY_LENTO = 'La conexión tardó demasiado. Revisa tu señal e intenta de nuevo.';
 async function rest(ruta, opciones = {}) {
-  const r = await fetch(`${SB}/rest/v1${ruta}`, { ...opciones, headers: { apikey: LLAVE, Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', ...(opciones.headers || {}) } });
+  const tk = await token();
+  const r = await conTiempo(`${SB}/rest/v1${ruta}`, { ...opciones, headers: { apikey: LLAVE, Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json', ...(opciones.headers || {}) } }, 30_000)
+    .catch(() => { throw new Error(MUY_LENTO); });
   const d = await r.json().catch(() => null);
   if (!r.ok) throw new Error(d?.message || `Error ${r.status}`);
   return d;
 }
 async function funcion(nombre, cuerpo) {
-  const r = await fetch(`${SB}/functions/v1/${nombre}`, {
-    method: 'POST', headers: { apikey: LLAVE, Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
-  });
+  const tk = await token();
+  const r = await conTiempo(`${SB}/functions/v1/${nombre}`, {
+    method: 'POST', headers: { apikey: LLAVE, Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+  }, 45_000).catch(() => { throw new Error(MUY_LENTO); });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
   return d;
@@ -844,6 +855,15 @@ async function cerroPorInactividad() {
 ['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, marcarActividad, { passive: true }));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cerroPorInactividad(); });
 setInterval(cerroPorInactividad, 5 * 60e3);
+
+// Errores que nadie atrapó (antes pasaban en silencio y la pantalla parecía «pegada»): ahora se avisan en pantalla.
+window.addEventListener('unhandledrejection', (ev) => {
+  const r = ev.reason;
+  const m = String(r?.message || r || '');
+  if (!m || r?.sesionTerminada || m === 'Sin conexión') return;
+  console.error(r);
+  try { aviso('No se pudo completar: ' + m.slice(0, 140) + '. Intenta de nuevo.', 'roja'); } catch { /* todavía no hay pantalla */ }
+});
 
 // Botones de las pantallas de entrada (sin código en línea: lo prohíbe el blindaje de la página, ver index.html).
 document.addEventListener('click', async (e) => {
