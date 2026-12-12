@@ -133,8 +133,14 @@ function nivelSesion() {
   } catch { return ''; }
 }
 // true: puede seguir. false: ya se pintó la pantalla que falta (código, activar o sin internet).
+// Interruptor temporal (config 'dos_pasos' = 'no'; se apaga y enciende en Supabase, sin publicar). Con la verificación
+// encendida no existe esa fila (y sin código tampoco se puede leer config): se pide el código como siempre.
+async function dosPasosApagado() {
+  try { return (await rest('/config?select=valor&clave=eq.dos_pasos'))?.[0]?.valor === 'no'; } catch { return false; }
+}
 async function dosPasosListo(rol, alTerminar) {
   if (nivelSesion() === 'aal2') return true;
+  if (await dosPasosApagado()) return true;
   const obligatoria = !!rol && ROLES_DOS_PASOS.includes(rol);
   let usuario;
   try { usuario = await authHttp('GET', '/user', null, await token()); } catch (e) {
